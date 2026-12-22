@@ -27,7 +27,7 @@ public actor FolderIgnoreRules {
     }
 
     private enum LocalFile {
-        case text(String, size: Int64, modified: Date)
+        case text(String, modified: Date)
         case absent
         /// Its contents are on the server only.
         case notDownloaded
@@ -79,12 +79,18 @@ public actor FolderIgnoreRules {
             return false
         }
 
-        let root = await localRoot()
+        var root = await localRoot()
         let isScoped = root?.startAccessingSecurityScopedResource() ?? false
         defer {
             if isScoped {
                 root?.stopAccessingSecurityScopedResource()
             }
+        }
+
+        // Without access to the folder itself no file in it tells anything, and the server's versions decide.
+        if let unreadableRoot = root, !FileManager.default.isReadableFile(atPath: unreadableRoot.path) {
+            logger.error("Could not read the folder of the account on this Mac. Ignore files are taken from the server only.", [.url: unreadableRoot.path])
+            root = nil
         }
 
         var gitRules: [(folder: String, rules: GitIgnoreRules)] = []
@@ -140,34 +146,32 @@ public actor FolderIgnoreRules {
     ///
     /// The text of a rule file.
     ///
-    /// The file on this Mac counts when it is new here or was changed here since the server's version; otherwise the server's version does, which may not have reached this disk yet.
+    /// The file on this Mac counts when it is new here or was changed here since the server's version; otherwise the server's version does, which may not have reached this disk yet. It is fetched once for each version.
     ///
     private func text(of name: String, inFolder folder: String, localRoot: URL?) async throws -> String? {
         let relativePath = folder.isEmpty ? name : folder + "/" + name
         let remotePath = account.davFilesUrl + "/" + relativePath
-        let local = localRoot.map { Self.localFile(at: $0.appendingPathComponent(relativePath)) } ?? .unreadable
-
-        if case .absent = local {
-            return nil
-        }
-
+        let local = localRoot.map { Self.localFile(at: $0.appendingPathComponent(relativePath)) }
         let row = dbManager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: remotePath).flatMap { $0.deleted || $0.directory || $0.etag.isEmpty ? nil : $0 }
 
-        if case let .text(text, size, modified) = local {
-            guard let row, modified <= row.date.addingTimeInterval(Self.sameMoment) else {
-                return text
-            }
-
-            if size == row.size, abs(modified.timeIntervalSince(row.date)) <= Self.sameMoment {
-                return text
-            }
+        switch local {
+            case let .text(text, modified):
+                // New here, or changed here since the server's version.
+                guard let row, modified <= row.date.addingTimeInterval(Self.sameMoment) else {
+                    return text
+                }
+            case .unreadable:
+                // Rules which exist and cannot be read must hold the item back.
+                guard row != nil else {
+                    logger.error("Could not read an ignore file on this Mac. New items below it wait.", [.url: remotePath])
+                    throw NSFileProviderError(.cannotSynchronize)
+                }
+            case .absent, .notDownloaded, nil:
+                // The server's version may not have reached this disk yet.
+                break
         }
 
         guard let row else {
-            if case .unreadable = local, localRoot != nil {
-                logger.error("Could not read an ignore file on this Mac, and the server has none at its place.", [.url: remotePath])
-            }
-
             return nil
         }
 
@@ -255,6 +259,6 @@ public actor FolderIgnoreRules {
 
         let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1_000_000_000)
 
-        return .text(String(decoding: data, as: UTF8.self), size: Int64(info.st_size), modified: modified)
+        return .text(String(decoding: data, as: UTF8.self), modified: modified)
     }
 }

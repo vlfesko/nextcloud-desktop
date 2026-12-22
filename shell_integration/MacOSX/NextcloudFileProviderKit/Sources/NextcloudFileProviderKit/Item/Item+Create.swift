@@ -412,8 +412,20 @@ public extension Item {
         let relativePath = parentItemRelativePath + "/" + itemTemplate.filename
         var isOnIgnoreList = ignoredFiles?.isExcluded(relativePath) ?? false
 
-        // An upload of this item which was interrupted is finished first: the server may hold the file already.
-        if !isOnIgnoreList, let folderRules, dbManager.pendingCreateUpload(itemIdentifier: tempId) == nil {
+        // An upload of this item which was interrupted is finished first when the server holds the file already.
+        var reachedServer = false
+
+        if !isOnIgnoreList, folderRules != nil, let pending = dbManager.pendingCreateUpload(itemIdentifier: tempId) {
+            let (_, _, _, readError) = await remoteInterface.enumerate(remotePath: pending.remotePath, depth: .target, showHiddenFiles: true, includeHiddenFiles: [], requestBody: nil, account: account, options: .init(), taskHandler: { _ in })
+
+            guard readError == .success || readError.isNotFoundError else {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
+
+            reachedServer = readError == .success
+        }
+
+        if !isOnIgnoreList, !reachedServer, let folderRules {
             do {
                 isOnIgnoreList = try await folderRules.isIgnored(relativePath: relativePath, isDirectory: itemTemplateIsFolder)
             } catch {

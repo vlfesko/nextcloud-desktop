@@ -93,6 +93,14 @@ final class FolderIgnoreRulesTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(older, [true, false])
         XCTAssertEqual(remoteInterface.downloadOperationCount, 1)
 
+        // The same date and size, other contents: only the server's version can be trusted.
+        try write("disq/\n", to: "project/.mcignore")
+        try FileManager.default.setAttributes([.modificationDate: file.modificationDate], ofItemAtPath: localUrl.path)
+        let sameDate = try await answers()
+        XCTAssertEqual(sameDate, [true, false])
+        XCTAssertEqual(remoteInterface.downloadOperationCount, 1, "Fetched once for a version.")
+        try write("disk/\n", to: "project/.mcignore")
+
         // Newer on disk: changed here, not uploaded yet.
         try FileManager.default.setAttributes([.modificationDate: file.modificationDate.addingTimeInterval(600)], ofItemAtPath: localUrl.path)
         let newer = try await answers()
@@ -103,6 +111,30 @@ final class FolderIgnoreRulesTests: NextcloudFileProviderKitTestCase {
         let unreadable = try await answers()
         XCTAssertEqual(unreadable, [true, false])
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: localUrl.path)
+    }
+
+    /// A rule file made here which cannot be read, with no version on the server to ask instead.
+    func testAnUnreadableNewRuleFileHoldsItemsBack() async throws {
+        try write("node_modules\n", to: "project/.mcignore")
+        let url = localRoot.appendingPathComponent("project/.mcignore")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
+        let rules = rules(MockRemoteInterface(account: Self.account, rootItem: rootItem))
+
+        do {
+            _ = try await rules.isIgnored(relativePath: "project/node_modules", isDirectory: true)
+            XCTFail("The folder would be uploaded.")
+        } catch {}
+    }
+
+    /// The listing told of a new rule file before the system put it on this disk.
+    func testARuleFileKnownFromTheServerCountsBeforeItIsOnDisk() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        _ = addRemoteRuleFile("dist/\n")
+        let rules = rules(remoteInterface)
+
+        let ignored = try await rules.isIgnored(relativePath: "project/dist", isDirectory: true)
+        XCTAssertTrue(ignored)
     }
 
     /// The server took the file, the answer was lost, and a rule was added since: the retry finishes the upload.
@@ -123,8 +155,18 @@ final class FolderIgnoreRulesTests: NextcloudFileProviderKitTestCase {
         let interrupted = await create("interrupted")
         let fresh = await create("fresh")
 
-        XCTAssertNotEqual((interrupted as? NSFileProviderError)?.code, .excludedFromSync)
+        // Nothing of the interrupted upload reached the server, so the new rule counts for it too.
+        XCTAssertEqual((interrupted as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertEqual((fresh as? NSFileProviderError)?.code, .excludedFromSync)
+
+        // The server took the file and the answer was lost: the upload is finished.
+        let folder = try XCTUnwrap(rootItem.children.first)
+        let arrived = MockRemoteItem(identifier: "arrived-id", name: "arrived.bin", remotePath: folder.remotePath + "/arrived.bin", data: Data("data".utf8), account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        arrived.parent = folder
+        folder.children.append(arrived)
+        XCTAssertTrue(dbManager.recordPendingCreateUpload(PendingCreateUploadRecord(account: Self.account.ncKitAccount, itemIdentifier: "arrived", remotePath: arrived.remotePath, checksum: "")))
+        let finished = await create("arrived")
+        XCTAssertNotEqual((finished as? NSFileProviderError)?.code, .excludedFromSync)
     }
 
     func testTheListFormatIsReadToo() async throws {
