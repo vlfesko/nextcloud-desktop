@@ -344,7 +344,7 @@ extension Item {
                 return (nil, NSFileProviderError(.insufficientQuota))
             }
 
-            let (_, _, _, createError) = await remoteInterface.createFolder(remotePath: copyPath, account: account, options: .init(), taskHandler: { _ in })
+            let (_, _, _, createError) = await remoteInterface.createFolder(remotePath: copyPath, account: account, options: .init(customHeader: MacAttributes(package: true).headers), taskHandler: { _ in })
 
             guard createError == .success || createError.matchesCollisionError else {
                 return (nil, createError.isTransientRefusalError ? createError.transientRefusalFileProviderError : createError.fileProviderError ?? NSFileProviderError(.cannotSynchronize))
@@ -357,7 +357,7 @@ extension Item {
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
 
-        let copyItem = await Item(
+        var copyItem = await Item(
             metadata: copyMetadata,
             parentItemIdentifier: parentItemIdentifier,
             account: account,
@@ -367,6 +367,14 @@ extension Item {
             remoteSupportsTrash: remoteInterface.supportsTrash(account: account),
             log: logger.log
         )
+
+        if copyMetadata.macAttributes.package != true {
+            guard let marked = await copyItem.markedAsPackage(dbManager: dbManager) else {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
+
+            copyItem = marked
+        }
 
         let (_, copyConflict, copyError) = await copyItem.uploadBundleContents(
             entries,
@@ -638,6 +646,11 @@ extension Item {
                 continue
             }
 
+            // Someone else can have changed the attributes alone. A write of this client which was interrupted before them left none.
+            guard entry.macAttributes == local.attributes || (base[key] == nil && entry.macAttributes == .init()) else {
+                continue
+            }
+
             let unknown = FilesDatabaseManager.bundleBaseUnknownLocalValue
             let adopted = (etag: entry.directory ? "" : entry.etag, directory: entry.directory, size: entry.directory ? 0 : unknown, modificationDate: entry.directory ? 0 : Double(unknown))
             base[key] = adopted
@@ -903,14 +916,14 @@ extension Item {
                     etag = uploaded.etag
                 }
 
-                if etag != nil, entry.attributes != (existing?.macAttributes ?? .init()) {
-                    let recorded = await Self.recordAttributes(entry.attributes, of: nil, size: entry.size, at: targetPath, account: account, remoteInterface: remoteInterface)
+                if let uploadedEtag = etag, entry.attributes != (existing?.macAttributes ?? .init()) {
+                    let recorded = await remoteInterface.setMacAttributes(entry.attributes, remotePath: targetPath, etag: uploadedEtag, account: account)
 
                     guard recorded.error == .success else {
                         return await changedOrFailure(recorded.error)
                     }
 
-                    etag = recorded.etag
+                    etag = recorded.etag ?? uploadedEtag
                 }
 
                 // Without an etag the entry stays unrecorded, so the check at the end of the transfer reports a conflict rather than guessing whose version the server holds.
@@ -919,7 +932,7 @@ extension Item {
                 }
             } else if let existing, existing.macAttributes != entry.attributes {
                 // Only the right to execute changed.
-                let recorded = await Self.recordAttributes(entry.attributes, of: existing.ocId, size: existing.size, at: targetPath, account: account, remoteInterface: remoteInterface)
+                let recorded = await remoteInterface.setMacAttributes(entry.attributes, remotePath: targetPath, etag: existing.etag, account: account)
 
                 guard recorded.error == .success else {
                     return await changedOrFailure(recorded.error)

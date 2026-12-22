@@ -81,6 +81,8 @@ extension Item {
 
         var postDeleteMetadata = targetItemNKTrash.toItemMetadata(account: account)
         postDeleteMetadata.ocId = modifiedItem.itemIdentifier.rawValue
+        // The server lists no attributes in its trash. Without them a link or package would turn into another kind of item.
+        postDeleteMetadata.macAttributes = modifiedItem.metadata.macAttributes
 
         if postDeleteMetadata.directory {
             _ = dbManager.renameDirectoryAndPropagateToChildren(
@@ -143,6 +145,7 @@ extension Item {
             }
 
             metadata.ocId = original.ocId // Give original id back
+            metadata.macAttributes = original.macAttributes
             dbManager.addItemMetadata(metadata)
             logger.info("The previous addition was a post-trash child item metadata.")
         }

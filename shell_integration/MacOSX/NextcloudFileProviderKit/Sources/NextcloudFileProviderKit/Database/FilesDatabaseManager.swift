@@ -2230,25 +2230,23 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Whether a folder with synchronized entries is still named as a bundle or package, as its type reported to the system says. Renamed to anything else, it is a folder of items for the system.
-    private static func keepsPackageName(_ metadata: SendableItemMetadata) -> Bool {
+    /// Whether the system knows the folder as a package.
+    private static func isPackageForTheSystem(_ metadata: SendableItemMetadata) -> Bool {
         Item.isBundleOrPackage(contentType: Item.contentType(for: metadata), filename: Item.filename(for: metadata))
     }
 
-    /// A test whether a row lies inside a bundle or package which this client transfers as one unit.
+    /// A test whether a row lies inside a bundle or package which is transferred as one unit.
     ///
-    /// The system knows such a bundle as one item, so what lies inside it is no item of the system. A bundle counts once it has synchronized entries, which this client records when it creates, changes or downloads the bundle as one unit, and while its name still declares a bundle or package. A folder the system synchronizes item by item has none, even when an app declaring its type as a package is installed later, so its contents stay items of the system.
+    /// The system knows such a bundle as one item, so what lies inside it is no item of the system. The server keeps which folders are, so it holds as well for a package another Mac made and this one never downloaded. The contents of a folder the system synchronizes item by item stay items of the system, whatever its name declares.
     ///
     /// - Parameter includingPackages: Whether the test also holds for the bundle or package itself.
     func insidePackageTest(includingPackages: Bool = false) -> @Sendable (SendableItemMetadata) -> Bool {
         let rootPaths: [String] = read("Could not read the bundles transferred as one unit.") { db in
-            let ocIds = try BundleSyncBaseRecord.select(Column("ocId"), as: String.self).distinct().fetchAll(db)
-
-            return try ItemMetadataRecord
-                .filter(ocIds.contains(ItemMetadataRecord.Columns.ocId) && ItemMetadataRecord.Columns.deleted == false)
+            try ItemMetadataRecord
+                .filter(ItemMetadataRecord.Columns.directory == true && ItemMetadataRecord.Columns.downloadURL != "" && ItemMetadataRecord.Columns.deleted == false)
                 .fetchRecords(db, logger: logger)
                 .map(\.metadata)
-                .filter(Self.keepsPackageName)
+                .filter(Self.isPackageForTheSystem)
                 .map { $0.remotePath() + "/" }
         } ?? []
 
@@ -2258,11 +2256,9 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
-    /// Whether the folder is a bundle or package which this client transfers as one unit, so the system knows it as one item, like ``insidePackageTest()``.
+    /// Whether the folder is a bundle or package which is transferred as one unit, so the system knows it as one item, like ``insidePackageTest()``.
     func isPackage(_ metadata: SendableItemMetadata) -> Bool {
-        metadata.directory && Self.keepsPackageName(metadata) && read("Could not look up a bundle transferred as one unit.", [.item: metadata.ocId]) { db in
-            try !BundleSyncBaseRecord.filter(Column("ocId") == metadata.ocId).isEmpty(db)
-        } ?? false
+        metadata.directory && Self.isPackageForTheSystem(metadata)
     }
 
     /// Records one entry of a bundle after this client wrote it to the server.

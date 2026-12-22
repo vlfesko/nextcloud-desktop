@@ -564,23 +564,31 @@ extension NextcloudKit: RemoteInterface {
         }
     }
 
-    public func setMacAttributes(_ attributes: MacAttributes, remotePath: String, account: Account) async -> NKError {
+    public func setMacAttributes(_ attributes: MacAttributes, remotePath: String, etag: String?, account: Account) async -> (etag: String?, error: NKError) {
         guard let session = nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount),
               let headers = nkCommonInstance.getStandardHeaders(account: account.ncKitAccount, contentType: "application/xml", accept: "application/xml"),
               let url = remotePath.encodedToUrl as? URL,
               var request = try? URLRequest(url: url, method: HTTPMethod(rawValue: "PROPPATCH"), headers: headers)
         else {
-            return .urlError
+            return (nil, .urlError)
+        }
+
+        if let etag {
+            request.setValue("\"\(etag)\"", forHTTPHeaderField: "If-Match")
         }
 
         request.httpBody = MacAttributes.updateBody(json: attributes.json)
         let response = await session.sessionData.request(request).validate(statusCode: 200 ..< 300).serializingData().response
 
         if let error = response.error {
-            return NKError(error: error, afResponse: response)
+            return (nil, NKError(error: error, afResponse: response))
         }
 
-        return MacAttributes.wasUpdateAccepted(response.data) ? .success : .invalidResponseError
+        guard MacAttributes.wasUpdateAccepted(response.data) else {
+            return (nil, NKError(statusCode: 403, fallbackDescription: "The server refused the attributes."))
+        }
+
+        return (etagForConditionalWrite(response.response?.value(forHTTPHeaderField: "OC-ETag")), .success)
     }
 
     /// - Parameters:

@@ -1050,6 +1050,11 @@ public extension Item {
             log: logger.log
         )
 
+        // The copy is another file for the server, which knows nothing of the original's attributes.
+        if isConflictCopy, newMetadata.macAttributes != .init() {
+            return await (modifiedItem.recording(newMetadata.macAttributes, dbManager: dbManager).0, nil)
+        }
+
         return (modifiedItem, nil)
     }
 
@@ -1577,12 +1582,20 @@ public extension Item {
             return (modifiedItem, nil)
         }
 
-        if modifiedItem.contentType == .symbolicLink {
+        if itemTarget.contentType == .symbolicLink {
             guard changedFields.contains(.contents), let target = itemTarget.symlinkTargetPath ?? nil else {
                 return (modifiedItem, nil)
             }
 
-            return await modifiedItem.modifySymbolicLink(to: target, remotePath: newServerUrlFileName, modificationDate: itemTarget.contentModificationDate ?? nil, dbManager: dbManager)
+            // The version the system based the change on, which a listing may have replaced in the database since. A move just now changed nothing about it.
+            let baseEtag = baseVersion.contentVersion.isEmpty || baseVersion.contentVersion == itemVersion.contentVersion ? modifiedItem.metadata.etag : String(decoding: baseVersion.contentVersion, as: UTF8.self)
+            let (link, error) = await modifiedItem.modifySymbolicLink(to: target, baseEtag: baseEtag, remotePath: newServerUrlFileName, modificationDate: itemTarget.contentModificationDate ?? nil, dbManager: dbManager)
+
+            if (error as? NSFileProviderError)?.code == .filenameCollision {
+                return (nil, uploadConflictError(domain: domain, nativeFailOnConflict: nativeFailOnConflict))
+            }
+
+            return (link, error)
         }
 
         if changedFields.contains(.contents) {
@@ -1609,10 +1622,24 @@ public extension Item {
             }
 
             modifiedItem = contentModifiedItem
+
+            // The link was replaced by a file, and the server forgot it with the upload.
+            if modifiedItem.metadata.macAttributes.link != nil {
+                var file = modifiedItem.metadata
+                file.macAttributes.link = nil
+                dbManager.addItemMetadata(file)
+                modifiedItem = await modifiedItem.withMetadata(file, dbManager: dbManager)
+            }
         }
 
         if changedFields.contains(.fileSystemFlags), let flags = itemTarget.fileSystemFlags {
-            modifiedItem = await modifiedItem.settingExecutable(flags.contains(.userExecutable), dbManager: dbManager)
+            let (changedItem, error) = await modifiedItem.settingExecutable(flags.contains(.userExecutable), dbManager: dbManager)
+
+            guard error == nil else {
+                return (nil, error)
+            }
+
+            modifiedItem = changedItem
         }
 
         logger.debug("All modifications processed.", [.item: modifiedItem])

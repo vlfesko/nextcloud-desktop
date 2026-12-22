@@ -111,6 +111,9 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // See nextcloud/desktop#10065.
         let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         var metadataVersionString = "\(metadata.etag)|\(extensionVersion)"
+        if metadata.macAttributes != .init() {
+            metadataVersionString += "|\(metadata.macAttributes.json)"
+        }
         let includesLocation = metadata.isPendingConflictCopy || metadata.awaitsUploadVerification
         if includesLocation {
             metadataVersionString += "|\(parentItemIdentifier.rawValue)|\(metadata.fileName)"

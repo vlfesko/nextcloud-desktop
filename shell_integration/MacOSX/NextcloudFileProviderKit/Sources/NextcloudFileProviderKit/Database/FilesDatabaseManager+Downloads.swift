@@ -250,6 +250,7 @@ extension FilesDatabaseManager {
                         metadata.date = listed.date
                         metadata.creationDate = listed.creationDate
                         metadata.checksums = listed.checksums
+                        metadata.macAttributes = listed.macAttributes
                         metadata.fileName = listed.fileName
                         metadata.fileNameView = listed.fileNameView
                         metadata.name = listed.name

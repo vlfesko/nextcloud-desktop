@@ -143,8 +143,13 @@ public protocol RemoteInterface: Sendable {
         taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void
     ) async -> (account: String, files: [NKFile], data: AFDataResponse<Data>?, error: NKError)
 
+    ///
     /// Replace the Mac attributes the server keeps beside the item.
-    func setMacAttributes(_ attributes: MacAttributes, remotePath: String, account: Account) async -> NKError
+    ///
+    /// - Parameter etag: The version of the item the attributes belong to. The server refuses the change when it holds another one. `nil` for a folder, which has no such check.
+    /// - Returns: The ETag of the item with the new attributes, `nil` when the change left it as it was.
+    ///
+    func setMacAttributes(_ attributes: MacAttributes, remotePath: String, etag: String?, account: Account) async -> (etag: String?, error: NKError)
 
     func delete(
         remotePath: String,

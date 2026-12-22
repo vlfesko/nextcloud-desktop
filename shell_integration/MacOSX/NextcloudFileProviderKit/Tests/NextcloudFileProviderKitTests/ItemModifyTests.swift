@@ -2758,6 +2758,99 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"v1\"")
     }
 
+    /// Another client replaced the file since, so the right must not be recorded beside its contents.
+    func testModifyRightToExecuteDoesNotAdoptAnotherVersion() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, remote) = makeSyncedFile(.init(), remoteInterface: remoteInterface)
+        remote.versionIdentifier = "theirs"
+        remote.data = Data("new".utf8)
+        let target = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", fileSystemFlags: [.userReadable, .userWritable, .userExecutable])
+
+        let (modified, error) = await item.modify(itemTarget: target, changedFields: [.fileSystemFlags], contents: nil, dbManager: Self.dbManager)
+
+        XCTAssertNil(modified)
+        XCTAssertNotNil(error)
+        XCTAssertEqual(remote.macAttributes, MacAttributes())
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: "file-id")?.etag, "v1")
+    }
+
+    /// A server which refuses the right for good must not make the system take it away from the local file, nor try without end.
+    func testModifyRightToExecuteStaysLocalWhenRefused() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        remoteInterface.macAttributesError = NKError(statusCode: 403, fallbackDescription: "Forbidden")
+        let (item, _) = makeSyncedFile(.init(), remoteInterface: remoteInterface)
+        let target = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", fileSystemFlags: [.userReadable, .userWritable, .userExecutable])
+
+        let (modified, error) = await item.modify(itemTarget: target, changedFields: [.fileSystemFlags], contents: nil, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(modified?.fileSystemFlags.contains(.userExecutable), true)
+        XCTAssertEqual(modified?.metadata.etag, "v1")
+    }
+
+    /// The database can know a newer version than the one the link was changed on.
+    func testModifySymbolicLinkUsesTheVersionItWasChangedOn() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, remote) = makeSyncedFile(.init(link: "theirs"), remoteInterface: remoteInterface)
+
+        let (modified, error) = await item.modify(
+            itemTarget: MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: .symbolicLink, symlinkTargetPath: "mine"),
+            baseVersion: NSFileProviderItemVersion(contentVersion: Data("v0".utf8), metadataVersion: Data("v0".utf8)),
+            changedFields: [.contents],
+            contents: nil,
+            dbManager: Self.dbManager
+        )
+
+        XCTAssertNil(modified)
+        XCTAssertNotNil(error)
+        XCTAssertEqual(remote.macAttributes, MacAttributes(link: "theirs"))
+    }
+
+    func testModifyReplacesSymbolicLinkByFile() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, remote) = makeSyncedFile(.init(link: "old"), remoteInterface: remoteInterface)
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("a file".utf8).write(to: contents)
+        defer { try? FileManager.default.removeItem(at: contents) }
+
+        let (modified, error) = await item.modify(itemTarget: MockFileProviderItem(identifier: item.itemIdentifier, filename: "file"), baseVersion: item.itemVersion, changedFields: [.contents], contents: contents, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertNotEqual(modified?.contentType, .symbolicLink)
+        XCTAssertEqual(remote.data, Data("a file".utf8))
+    }
+
+    func testTrashedLinkIsStillALink() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, _) = makeSyncedFile(.init(link: "target"), remoteInterface: remoteInterface)
+        var target = item.metadata
+        target.serverUrl = Self.account.trashUrl
+
+        let (trashed, error) = await item.modify(itemTarget: Item(metadata: target, parentItemIdentifier: .trashContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager), changedFields: [.parentItemIdentifier], contents: nil, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(trashed?.contentType, .symbolicLink)
+        XCTAssertEqual(trashed?.symlinkTargetPath, "target")
+    }
+
+    /// Someone else made a file of the package executable. The next change here must not take their right away.
+    func testModifyBundleKeepsAttributesChangedOnServer() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let index = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        index.macAttributes.executable = true
+        index.versionIdentifier = "theirs"
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Data/image.png"))
+
+        _ = await modifyBundleContents(item, contents: localUrl)
+
+        XCTAssertEqual(index.macAttributes, MacAttributes(executable: true))
+        let copy = try XCTUnwrap(rootItem.children.first { $0.name.hasPrefix("test (conflicted copy ") })
+        XCTAssertEqual(copy.macAttributes, MacAttributes(package: true))
+        XCTAssertEqual(copy.children.first { $0.name == "Data" }?.children.first?.data, Data("mine".utf8))
+    }
+
     /// A synchronized bundle which gained an executable file keeps synchronizing, and the file keeps its right.
     func testModifyBundleUploadsExecutable() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)

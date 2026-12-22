@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace OCA\MacAttributes\Listener;
 
+use OCA\MacAttributes\Dav\PendingAttributes;
 use OCA\MacAttributes\Db\AttributeStore;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -13,13 +14,14 @@ use OCP\Files\Events\Node\NodeWrittenEvent;
 
 /**
  * A symbolic link written to by a client which does not know of links, such as the web editor, is a plain file from
- * then on. The Mac client's own upload sets the link again after this.
+ * then on. An upload which carries attributes sets them instead.
  *
  * @template-implements IEventListener<NodeWrittenEvent>
  */
 class DropLinkOnWrite implements IEventListener {
 	public function __construct(
 		private AttributeStore $store,
+		private PendingAttributes $pending,
 	) {
 	}
 
@@ -29,6 +31,13 @@ class DropLinkOnWrite implements IEventListener {
 		}
 
 		$id = $event->getNode()->getId();
+
+		if ($this->pending->attributes !== null) {
+			$this->store->set($id, $this->pending->attributes);
+
+			return;
+		}
+
 		$attributes = json_decode($this->store->get($id) ?? '{}', true);
 
 		if (isset($attributes['link'])) {

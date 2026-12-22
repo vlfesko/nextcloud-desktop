@@ -223,6 +223,7 @@ public extension ItemMetadata {
             && comparingMetadata.permissions == permissions
             && comparingMetadata.hasPreview == hasPreview
             && comparingMetadata.note == note
+            && comparingMetadata.downloadURL == downloadURL // The Mac attributes
             && comparingMetadata.lock == lock
             && comparingMetadata.lockTimeOut == lockTimeOut
             && comparingMetadata.sharePermissionsCollaborationServices

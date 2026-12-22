@@ -432,7 +432,7 @@ import OSLog
             await MainActor.run {
                 completionHandler(
                     item ?? itemTemplate,
-                    NSFileProviderItemFields(),
+                    Self.pendingFields(ofTemplate: itemTemplate, created: item, error: error),
                     false,
                     error
                 )
@@ -548,6 +548,15 @@ import OSLog
         }
 
         return progress
+    }
+
+    /// The right to execute is still to be applied when the server took the new file but not its attributes.
+    static func pendingFields(ofTemplate itemTemplate: NSFileProviderItem, created item: Item?, error: Error?) -> NSFileProviderItemFields {
+        guard error == nil, let item, !item.metadata.directory, item.contentType != .symbolicLink, itemTemplate.fileSystemFlags?.contains(.userExecutable) == true, !item.fileSystemFlags.contains(.userExecutable) else {
+            return []
+        }
+
+        return .fileSystemFlags
     }
 
     /// Tell File Provider which location changes are still pending after a conflict copy uploads.

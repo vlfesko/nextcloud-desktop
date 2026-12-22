@@ -1803,6 +1803,21 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(item?.metadata.etag, remote.versionIdentifier)
     }
 
+    /// The file is on the server, only its right is not. The system is told, so it asks for it again.
+    func testCreateExecutableFileReportsTheRightAsPending() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.macAttributesError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("#!/bin/sh".utf8).write(to: contents)
+        defer { try? FileManager.default.removeItem(at: contents) }
+        let template = MockFileProviderItem(identifier: .init("template"), filename: "run.sh", fileSystemFlags: [.userReadable, .userWritable, .userExecutable])
+
+        let (item, error) = await create(template, contents: contents, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(FileProviderExtension.pendingFields(ofTemplate: template, created: item, error: error), .fileSystemFlags)
+    }
+
     /// A package which the system hands over with contents but with the type of a plain folder is transferred as one unit, because its name declares a package.
     func testCreatePackageHandedOverWithFolderTypeUploadsContents() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)

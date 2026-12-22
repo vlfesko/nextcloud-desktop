@@ -1772,21 +1772,30 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         }
     }
 
-    public func setMacAttributes(_ attributes: MacAttributes, remotePath: String, account: Account) async -> NKError {
+    public func setMacAttributes(_ attributes: MacAttributes, remotePath: String, etag: String?, account: Account) async -> (etag: String?, error: NKError) {
         macAttributeUpdates += 1
 
         if let macAttributesError {
-            return macAttributesError
+            return (nil, macAttributesError)
         }
 
         guard let item = item(remotePath: remotePath, account: account.ncKitAccount) else {
-            return NKError(statusCode: 404, fallbackDescription: "File not found")
+            return (nil, NKError(statusCode: 404, fallbackDescription: "File not found"))
+        }
+
+        guard etag == nil || etag == item.versionIdentifier else {
+            return (nil, NKError(statusCode: 412, fallbackDescription: "Precondition failed"))
         }
 
         item.macAttributes = attributes
+
+        guard hasMacAttributesApp else {
+            return (nil, .success)
+        }
+
         item.versionIdentifier = UUID().uuidString
 
-        return .success
+        return (item.versionIdentifier, .success)
     }
 
     public func delete(

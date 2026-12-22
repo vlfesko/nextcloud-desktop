@@ -151,8 +151,8 @@ public struct TestableRemoteInterface: RemoteInterface, @unchecked Sendable {
         ("", [], nil, .invalidResponseError)
     }
 
-    public func setMacAttributes(_: MacAttributes, remotePath _: String, account _: Account) async -> NKError {
-        .invalidResponseError
+    public func setMacAttributes(_: MacAttributes, remotePath _: String, etag _: String?, account _: Account) async -> (etag: String?, error: NKError) {
+        (nil, .invalidResponseError)
     }
 
     public func delete(

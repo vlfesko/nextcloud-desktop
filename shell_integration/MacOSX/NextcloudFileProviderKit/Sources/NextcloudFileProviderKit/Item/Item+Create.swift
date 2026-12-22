@@ -546,6 +546,7 @@ public extension Item {
             return (item, error)
         }
 
-        return await (item.settingExecutable(true, dbManager: dbManager), nil)
+        // Should it fail, the file exists and the extension reports the right as still to be applied.
+        return await (item.settingExecutable(true, dbManager: dbManager).0, nil)
     }
 }

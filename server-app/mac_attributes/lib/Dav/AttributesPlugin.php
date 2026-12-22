@@ -24,7 +24,8 @@ use Sabre\HTTP\ResponseInterface;
  *
  * A write changes the ETag, so the other clients of the file learn of it. An upload and the creation of a folder
  * can carry the attributes in a header (Base64 of the JSON), so no listing between two requests shows a symbolic link as
- * an ordinary file or a package as a folder.
+ * an ordinary file or a package as a folder. They are stored while the file is written and once more, with a new ETag,
+ * after the request.
  */
 class AttributesPlugin extends ServerPlugin {
 	public const PROPERTY = '{https://fesko.dev/ns}mac-attributes';
@@ -38,6 +39,7 @@ class AttributesPlugin extends ServerPlugin {
 
 	public function __construct(
 		private AttributeStore $store,
+		private PendingAttributes $pending,
 	) {
 	}
 
@@ -100,16 +102,25 @@ class AttributesPlugin extends ServerPlugin {
 				return 403;
 			}
 
-			$this->write($node, $attributes);
+			// The client learns the ETag its own change led to, not one another client caused since.
+			$this->server->httpResponse->setHeader('OC-ETag', '"' . $this->write($node, $attributes) . '"');
 
 			return $attributes === null ? 204 : 200;
 		});
 	}
 
 	private function beforeCreation(RequestInterface $request): void {
-		if ($request->getHeader(self::HEADER) !== null && $this->headerAttributes($request) === false) {
+		if ($request->getHeader(self::HEADER) === null) {
+			return;
+		}
+
+		$attributes = $this->headerAttributes($request);
+
+		if ($attributes === false) {
 			throw new BadRequest('The attributes are not a Base64 encoded JSON object.');
 		}
+
+		$this->pending->attributes = $attributes;
 	}
 
 	private function afterCreation(RequestInterface $request, ResponseInterface $response): void {

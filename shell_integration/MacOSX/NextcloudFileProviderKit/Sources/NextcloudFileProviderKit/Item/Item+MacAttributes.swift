@@ -6,7 +6,8 @@ import Foundation
 import NextcloudKit
 
 extension Item {
-    private static let updateAttempts = 3
+    /// Forbidden, and not supported by the server.
+    private static let permanentRefusals: Set<Int> = [403, 405, 501]
 
     /// The item at `remotePath` as the server lists it now.
     private static func listedItem(at remotePath: String, account: Account, remoteInterface: RemoteInterface) async -> (metadata: SendableItemMetadata?, error: NKError) {
@@ -24,7 +25,7 @@ extension Item {
         return (files.first?.toItemMetadata(), error)
     }
 
-    private func withMetadata(_ metadata: SendableItemMetadata, dbManager: FilesDatabaseManager) async -> Item {
+    func withMetadata(_ metadata: SendableItemMetadata, dbManager: FilesDatabaseManager) async -> Item {
         await Item(
             metadata: metadata,
             parentItemIdentifier: parentItemIdentifier,
@@ -35,29 +36,6 @@ extension Item {
             remoteSupportsTrash: remoteInterface.supportsTrash(account: account),
             log: logger.log
         )
-    }
-
-    ///
-    /// Record attributes beside a file or folder whose contents are on the server already.
-    ///
-    /// - Returns: The ETag which stands for the same contents with the new attributes. It is `nil` when the server lists something else at the path by now.
-    ///
-    static func recordAttributes(_ attributes: MacAttributes, of ocId: String?, size: Int64?, at remotePath: String, account: Account, remoteInterface: RemoteInterface) async -> (etag: String?, error: NKError) {
-        let error = await remoteInterface.setMacAttributes(attributes, remotePath: remotePath, account: account)
-
-        guard error == .success else {
-            return (nil, error)
-        }
-
-        let (listed, listingError) = await listedItem(at: remotePath, account: account, remoteInterface: remoteInterface)
-
-        guard let listed else {
-            return (nil, listingError)
-        }
-
-        let isSame = listed.macAttributes == attributes && (ocId ?? listed.ocId) == listed.ocId && (size ?? listed.size) == listed.size
-
-        return (isSame ? listed.etag : nil, .success)
     }
 
     ///
@@ -117,8 +95,8 @@ extension Item {
         }
 
         // A server without the app `mac_attributes` ignores the header but still keeps the property, for this user only.
-        if metadata?.macAttributes != attributes, listingError == .success {
-            _ = await remoteInterface.setMacAttributes(attributes, remotePath: remotePath, account: account)
+        if let listed = metadata, listed.macAttributes != attributes, listed.size == Int64(target.utf8.count) {
+            _ = await remoteInterface.setMacAttributes(attributes, remotePath: remotePath, etag: listed.etag, account: account)
             (metadata, listingError) = await listedItem(at: remotePath, account: account, remoteInterface: remoteInterface)
         }
 
@@ -176,8 +154,12 @@ extension Item {
         ), nil)
     }
 
-    /// Point this symbolic link to another target.
-    func modifySymbolicLink(to target: String, remotePath: String, modificationDate: Date?, dbManager: FilesDatabaseManager) async -> (Item?, Error?) {
+    ///
+    /// Point this symbolic link to another target, or replace this file by a link.
+    ///
+    /// - Parameter baseEtag: The version the change was made on. The error is ``NSFileProviderError/filenameCollision`` when the server holds another one.
+    ///
+    func modifySymbolicLink(to target: String, baseEtag: String, remotePath: String, modificationDate: Date?, dbManager: FilesDatabaseManager) async -> (Item?, Error?) {
         guard target != metadata.macAttributes.link else {
             return (self, nil)
         }
@@ -185,7 +167,7 @@ extension Item {
         let (uploaded, error) = await Self.uploadLink(
             to: target,
             remotePath: remotePath,
-            condition: ["If-Match": "\"\(metadata.etag)\""],
+            condition: ["If-Match": "\"\(baseEtag)\""],
             modificationDate: modificationDate,
             account: account,
             remoteInterface: remoteInterface,
@@ -206,38 +188,43 @@ extension Item {
     ///
     /// Record on the server whether the file may be executed.
     ///
-    /// When the server cannot be told, the item still says what is on this Mac, because the system would otherwise take the right away from the file.
+    /// - Returns: The item with the new right. The error is set when a later attempt can succeed. When the server refuses the change for good, the item still says what is on this Mac, because the system would otherwise take the right away from the file.
     ///
-    func settingExecutable(_ executable: Bool, dbManager: FilesDatabaseManager) async -> Item {
+    func settingExecutable(_ executable: Bool, dbManager: FilesDatabaseManager) async -> (Item, Error?) {
         guard !metadata.directory, metadata.macAttributes.link == nil, (metadata.macAttributes.executable ?? false) != executable else {
-            return self
+            return (self, nil)
+        }
+
+        var attributes = metadata.macAttributes
+        attributes.executable = executable ? true : nil
+
+        return await recording(attributes, dbManager: dbManager)
+    }
+
+    /// Record `attributes` beside this file, whose contents the server holds already. The result is as in ``settingExecutable(_:dbManager:)``.
+    func recording(_ attributes: MacAttributes, dbManager: FilesDatabaseManager) async -> (Item, Error?) {
+        let (etag, error) = await remoteInterface.setMacAttributes(attributes, remotePath: metadata.remotePath(), etag: metadata.etag, account: account)
+
+        if error != .success {
+            logger.error("Could not record the attributes of a file.", [.item: itemIdentifier, .name: filename, .error: error])
+
+            guard Self.permanentRefusals.contains(error.errorCode) else {
+                return (self, NSFileProviderError(.serverUnreachable))
+            }
         }
 
         var changed = metadata
-        changed.macAttributes.executable = executable ? true : nil
+        changed.macAttributes = attributes
 
-        for attempt in 1 ... Self.updateAttempts {
-            let (etag, error) = await Self.recordAttributes(changed.macAttributes, of: metadata.ocId, size: metadata.size, at: metadata.remotePath(), account: account, remoteInterface: remoteInterface)
-
-            if error == .success {
-                if let etag {
-                    changed.fileProviderContentVersion = metadata.fileProviderContentVersion ?? metadata.etag
-                    changed.etag = etag
-                }
-
-                break
-            }
-
-            logger.error("Could not record whether a file is executable.", [.item: itemIdentifier, .name: filename, .error: error])
-
-            if attempt < Self.updateAttempts {
-                try? await Task.sleep(for: .seconds(attempt))
-            }
+        // The new ETag stands for the same bytes.
+        if let etag {
+            changed.fileProviderContentVersion = metadata.fileProviderContentVersion ?? metadata.etag
+            changed.etag = etag
         }
 
         dbManager.addItemMetadata(changed)
 
-        return await withMetadata(changed, dbManager: dbManager)
+        return await (withMetadata(changed, dbManager: dbManager), nil)
     }
 
     /// Tell the server that this folder is a package, or return `nil` when it cannot be told.
@@ -245,14 +232,14 @@ extension Item {
         var marked = metadata
         marked.macAttributes.package = true
 
-        let (etag, error) = await Self.recordAttributes(marked.macAttributes, of: metadata.ocId, size: nil, at: metadata.remotePath(), account: account, remoteInterface: remoteInterface)
+        let (etag, error) = await remoteInterface.setMacAttributes(marked.macAttributes, remotePath: metadata.remotePath(), etag: nil, account: account)
 
-        guard let etag else {
+        guard error == .success else {
             logger.error("Could not record that a folder is a package.", [.item: itemIdentifier, .name: filename, .error: error])
             return nil
         }
 
-        marked.etag = etag
+        marked.etag = etag ?? metadata.etag
         dbManager.addItemMetadata(marked)
 
         return await withMetadata(marked, dbManager: dbManager)
