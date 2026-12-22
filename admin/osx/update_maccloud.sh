@@ -16,7 +16,7 @@ git fetch --quiet --no-tags upstream '+refs/heads/master:refs/remotes/upstream/m
 conflicts() { git merge-tree --write-tree --name-only --no-messages packages $1 2>/dev/null | tail -n +2; }
 
 if [ $# = 0 ]; then
-  echo "Releases:"; git ls-remote --tags --refs upstream 'v*' | sed 's#.*/##' | grep -vE 'rc|beta|daily' | sort -V | tail -4
+  echo "Releases:"; git ls-remote --tags --refs upstream 'v*' | sed 's#.*/##' | grep -E '^v[0-9.]+$' | sort -V | tail -4
   echo "New on master since the last update: $(git rev-list --count packages..upstream/master) commits"
   echo "Files which would conflict with master:"; conflicts upstream/master
   echo "Packages upstream (nextcloud/desktop#11615): $(gh pr view 11615 -R nextcloud/desktop --json state --jq .state 2>/dev/null || echo unknown)"
