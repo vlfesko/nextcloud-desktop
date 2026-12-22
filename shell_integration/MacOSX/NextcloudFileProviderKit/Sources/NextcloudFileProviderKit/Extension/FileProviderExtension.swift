@@ -300,7 +300,7 @@ import OSLog
 
         let progress = Progress()
         if let known = dbManager?.itemMetadata(itemIdentifier) {
-            transfers.start(actionId, name: known.fileName, upload: false, bytes: known.size, progress: progress)
+            transfers.start(actionId, key: itemIdentifier.rawValue, name: known.fileName, upload: false, bytes: known.size, progress: progress)
         }
 
         Task {
@@ -320,6 +320,7 @@ import OSLog
         actionId: UUID
     ) async -> (URL?, Item?, Error?) {
         guard !cancellation.isCancelled else {
+            transfers.drop(actionId)
             removeSyncAction(actionId)
             return (nil, nil, CocoaError(.userCancelled))
         }
@@ -331,6 +332,7 @@ import OSLog
             ncAccount = try await awaitAccount()
         } catch {
             if cancellation.isCancelled {
+                transfers.drop(actionId)
                 removeSyncAction(actionId)
                 return (nil, nil, CocoaError(.userCancelled))
             }
@@ -340,6 +342,7 @@ import OSLog
         }
 
         guard !cancellation.isCancelled else {
+            transfers.drop(actionId)
             removeSyncAction(actionId)
             return (nil, nil, CocoaError(.userCancelled))
         }
@@ -362,6 +365,7 @@ import OSLog
             )
         } catch {
             if cancellation.isCancelled {
+                transfers.drop(actionId)
                 removeSyncAction(actionId)
                 return (nil, nil, CocoaError(.userCancelled))
             }
@@ -370,11 +374,16 @@ import OSLog
             return (nil, nil, error)
         }
         guard !cancellation.isCancelled else {
+            transfers.drop(actionId)
             removeSyncAction(actionId)
             return (nil, nil, CocoaError(.userCancelled))
         }
 
         let result = await item.performFetchContents(domain: domain, progress: progress, dbManager: dbManager, cancellation: cancellation)
+        if result.2 != nil {
+            // Not fetched: its remaining bytes were not transferred.
+            transfers.drop(actionId)
+        }
         removeSyncAction(actionId)
         return result
     }
@@ -422,7 +431,7 @@ import OSLog
         }
 
         let progress = Progress()
-        transfers.start(actionId, name: itemTemplate.filename, upload: true, bytes: url == nil ? 0 : itemTemplate.documentSize??.int64Value ?? 0, progress: progress)
+        transfers.start(actionId, key: itemTemplate.parentItemIdentifier.rawValue + "/" + itemTemplate.filename, name: itemTemplate.filename, upload: true, bytes: url == nil ? 0 : itemTemplate.documentSize??.int64Value ?? 0, progress: progress)
         createUploadJournalCleanup.createStarted()
         Task {
             defer { createUploadJournalCleanup.createFinished() }
@@ -445,6 +454,8 @@ import OSLog
             ignoreRulesChanged(with: itemTemplate.filename)
 
             if let fileProviderError = error as? NSFileProviderError, fileProviderError.code == .excludedFromSync {
+                // Kept on this Mac: nothing was sent.
+                transfers.drop(actionId)
                 removeSyncAction(actionId)
             } else {
                 completeSyncAction(actionId, error: error)
@@ -511,7 +522,7 @@ import OSLog
         }
 
         let progress = Progress()
-        transfers.start(actionId, name: item.filename, upload: true, bytes: newContents == nil ? 0 : item.documentSize??.int64Value ?? 0, progress: progress)
+        transfers.start(actionId, key: item.itemIdentifier.rawValue, name: item.filename, upload: true, bytes: newContents == nil ? 0 : item.documentSize??.int64Value ?? 0, progress: progress)
 
         Task {
             let existingItem: Item

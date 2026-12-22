@@ -125,6 +125,25 @@ final class BlockSyncTests {
         #expect(ext.transfers.sample(after: 0).pausedUntil == -1)
     }
 
+    @Test("A pause ended by hand leaves no end behind for the next one, and every domain hears of it.")
+    func pauseEndedByHand() {
+        let ext = makeExtension()
+        let other = makeExtension()
+        ext.setSyncPausedUntil(NSNumber(value: Date().timeIntervalSince1970 + 3600))
+        #expect(other.transfers.sample(after: 0).pausedUntil > 0)
+
+        globalDefaults.removeObject(forKey: Self.key)
+
+        #expect(globalDefaults.object(forKey: "blockSyncUntil") == nil)
+        #expect(ext.transfers.sample(after: 0).pausedUntil == 0)
+        #expect(other.transfers.sample(after: 0).pausedUntil == 0)
+
+        globalDefaults.set(true, forKey: Self.key)
+
+        #expect(other.blockSync)
+        #expect(other.transfers.sample(after: 0).pausedUntil == -1)
+    }
+
     @Test("An absent key does not block synchronization.")
     func absentKeyDoesNotBlock() {
         #expect(makeExtension().blockSync == false)

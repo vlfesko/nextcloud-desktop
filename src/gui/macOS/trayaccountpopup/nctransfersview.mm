@@ -209,6 +209,7 @@ Pending pendingFor(NSString *domainIdentifier)
     BOOL _pauseChoice;     //!< The four lengths of a pause are shown.
     CGFloat _lastHeight;
     QMetaObject::Connection _connection;
+    NSTimer *_timer; //!< The system's count of what is left changes without a report of the extension.
 }
 
 - (NSView *)textRowWithLabels:(NSArray<NSTextField *> *)labels height:(CGFloat)height
@@ -309,12 +310,21 @@ Pending pendingFor(NSString *domainIdentifier)
             });
     }
 
+    _timer = [NSTimer timerWithTimeInterval:2.0 repeats:YES block:^(NSTimer *) {
+        NCTransfersView *view = weakSelf;
+        if (view.window.isVisible) {
+            [view refresh];
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+
     [self refresh];
     return self;
 }
 
 - (void)dealloc
 {
+    [_timer invalidate];
     if (_connection) {
         QObject::disconnect(_connection);
     }

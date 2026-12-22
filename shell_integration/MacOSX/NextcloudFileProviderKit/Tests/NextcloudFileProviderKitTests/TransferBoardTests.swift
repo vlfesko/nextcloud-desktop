@@ -10,7 +10,7 @@ import Testing
         let board = TransferBoard()
         let progress = Progress(totalUnitCount: 100)
         let id = UUID()
-        board.start(id, name: "film.mov", upload: true, bytes: 1000, progress: progress)
+        board.start(id, key: "film.mov", name: "film.mov", upload: true, bytes: 1000, progress: progress)
 
         progress.completedUnitCount = 30
         let first = board.sample(after: 1)
@@ -28,7 +28,7 @@ import Testing
     @Test func aTransferEndedBetweenTwoSamplesCountsWithTheRestOfItsBytes() {
         let board = TransferBoard()
         let id = UUID()
-        board.start(id, name: "a.txt", upload: false, bytes: 400, progress: Progress(totalUnitCount: 1))
+        board.start(id, key: "a.txt", name: "a.txt", upload: false, bytes: 400, progress: Progress(totalUnitCount: 1))
         board.finish(id, failed: false)
 
         let snapshot = board.sample(after: 1)
@@ -40,13 +40,13 @@ import Testing
     @Test func aFailedItemIsRememberedUntilItSucceeds() {
         let board = TransferBoard()
         let first = UUID()
-        board.start(first, name: "a.txt", upload: true, bytes: 10, progress: nil)
+        board.start(first, key: "a.txt", name: "a.txt", upload: true, bytes: 10, progress: nil)
         board.finish(first, failed: true)
         #expect(board.sample(after: 1).failed == ["a.txt"])
         #expect(board.sample(after: 1).uploadSpeed == 0)
 
         let second = UUID()
-        board.start(second, name: "a.txt", upload: true, bytes: 10, progress: nil)
+        board.start(second, key: "a.txt", name: "a.txt", upload: true, bytes: 10, progress: nil)
         board.finish(second, failed: false)
         #expect(board.sample(after: 1).failed.isEmpty)
     }
@@ -54,9 +54,9 @@ import Testing
     @Test func onlyTheFirstTransfersAreListedAndProgressNeverGoesBack() {
         let board = TransferBoard()
         let progress = Progress(totalUnitCount: 10)
-        board.start(UUID(), name: "0", upload: true, bytes: 100, progress: progress)
+        board.start(UUID(), key: "0", name: "0", upload: true, bytes: 100, progress: progress)
         for index in 1 ... 30 {
-            board.start(UUID(), name: "\(index)", upload: true, bytes: 1, progress: nil)
+            board.start(UUID(), key: "\(index)", name: "\(index)", upload: true, bytes: 1, progress: nil)
         }
 
         progress.completedUnitCount = 8
@@ -69,11 +69,51 @@ import Testing
         #expect(snapshot.transfers.map(\.name).prefix(3) == ["0", "1", "2"])
     }
 
+    @Test func lookingBetweenTwoSamplesTakesNothingFromTheSpeed() {
+        let board = TransferBoard()
+        let progress = Progress(totalUnitCount: 100)
+        board.start(UUID(), key: "a", name: "a", upload: true, bytes: 1000, progress: progress)
+        let ended = UUID()
+        board.start(ended, key: "b", name: "b", upload: true, bytes: 200, progress: nil)
+        board.finish(ended, failed: false)
+
+        progress.completedUnitCount = 40
+        #expect(board.sample(after: 0).transfers.first?.done == 400)
+        #expect(board.sample(after: 1).uploadSpeed == 300)
+    }
+
+    @Test func itemsOfTheSameNameFailApart() {
+        let board = TransferBoard()
+        let first = UUID(), second = UUID(), again = UUID()
+        board.start(first, key: "docs/a.txt", name: "a.txt", upload: true, bytes: 1, progress: nil)
+        board.start(second, key: "work/a.txt", name: "a.txt", upload: true, bytes: 1, progress: nil)
+        board.finish(first, failed: true)
+        board.finish(second, failed: true)
+        #expect(board.sample(after: 0).failed == ["a.txt", "a.txt"])
+
+        board.start(again, key: "docs/a.txt", name: "a.txt", upload: true, bytes: 1, progress: nil)
+        board.finish(again, failed: false)
+        #expect(board.sample(after: 0).failed == ["a.txt"])
+    }
+
+    @Test func aDroppedTransferIsNeitherCountedNorFailed() {
+        let board = TransferBoard()
+        let id = UUID()
+        board.start(id, key: "a", name: "a", upload: false, bytes: 500, progress: nil)
+        board.drop(id)
+
+        let snapshot = board.sample(after: 1)
+        #expect(snapshot.count == 0)
+        #expect(snapshot.downloadSpeed == 0)
+        #expect(snapshot.failed.isEmpty)
+    }
+
     @Test func thePauseIsToldAtOnce() throws {
         let board = TransferBoard()
         let told = Told()
         board.reportTo { told.add($0) }
         board.setPausedUntil(-1)
+        board.flush()
 
         let text = try #require(told.all.last)
         let snapshot = try JSONDecoder().decode(TransferBoard.Snapshot.self, from: Data(text.utf8))

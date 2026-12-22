@@ -11,6 +11,9 @@ public extension FileProviderExtension {
     /// A key which is absent, or set to something which is not a boolean, means synchronization is not blocked. A malformed value must never be a reason to stop synchronizing.
     ///
     var blockSync: Bool {
+        Self.pauseLock.lock()
+        defer { Self.pauseLock.unlock() }
+
         guard config.blockSync ?? false else {
             return false
         }
@@ -29,12 +32,19 @@ public extension FileProviderExtension {
     /// The time (seconds since 1970) until which synchronization is paused, beside `blockSync`; -1 for no end.
     internal static let pausedUntilKey = "blockSyncUntil"
 
+    /// One at a time reads, sets and ends the pause, which all domains of this process share. Recursive, because
+    /// ending it changes the defaults, and that change is observed in the same call.
+    private static let pauseLock = NSRecursiveLock()
+
     ///
     /// Pauses synchronization until the given time, with no end for -1, and resumes it for nil.
     ///
     /// The pause is `blockSync` with an end beside it: it holds through a restart of the extension and ends by itself.
     ///
     func setSyncPausedUntil(_ timestamp: NSNumber?) {
+        Self.pauseLock.lock()
+        defer { Self.pauseLock.unlock() }
+
         guard let until = timestamp?.doubleValue, until < 0 || until > Date().timeIntervalSince1970 else {
             logger.info("Synchronization is resumed on request.")
             resumeSync()
@@ -44,25 +54,39 @@ public extension FileProviderExtension {
         logger.info("Synchronization is paused on request.", [.name: until < 0 ? "no end" : "\(Date(timeIntervalSince1970: until))"])
         config.globalDefaults.set(until < 0 ? -1 : until, forKey: Self.pausedUntilKey)
         config.globalDefaults.set(true, forKey: "blockSync")
-        transfers.setPausedUntil(until < 0 ? -1 : until)
+        tellPause()
         scheduleResume(at: until)
     }
 
     /// After a start of the extension: tells the pause it finds to the app and waits for its end again.
     internal func restorePause() {
-        guard blockSync else {
+        tellPause()
+        scheduleResume(at: config.globalDefaults.double(forKey: Self.pausedUntilKey))
+    }
+
+    internal func resumeSync() {
+        Self.pauseLock.lock()
+        defer { Self.pauseLock.unlock() }
+
+        config.globalDefaults.removeObject(forKey: Self.pausedUntilKey)
+        config.globalDefaults.removeObject(forKey: "blockSync")
+        tellPause()
+    }
+
+    /// Puts the pause as it is now on the board of this domain. A pause which is not there leaves no end behind,
+    /// so that `blockSync` written by hand later is not ended by an old one.
+    internal func tellPause() {
+        Self.pauseLock.lock()
+        defer { Self.pauseLock.unlock() }
+
+        guard config.blockSync ?? false else {
+            config.globalDefaults.removeObject(forKey: Self.pausedUntilKey)
+            transfers.setPausedUntil(0)
             return
         }
 
         let until = config.globalDefaults.double(forKey: Self.pausedUntilKey)
         transfers.setPausedUntil(until > 0 ? until : -1)
-        scheduleResume(at: until)
-    }
-
-    internal func resumeSync() {
-        config.globalDefaults.removeObject(forKey: Self.pausedUntilKey)
-        config.globalDefaults.removeObject(forKey: "blockSync")
-        transfers.setPausedUntil(0)
     }
 
     private func scheduleResume(at until: Double) {
@@ -87,6 +111,9 @@ public extension FileProviderExtension {
     ///
     internal func observeBlockSync() {
         blockSyncObservation = config.globalDefaults.observe(\.blockSync, options: [.new]) { [weak self] _, _ in
+            // The pause is shared by all domains of this process: each tells its own app what it is now.
+            self?.tellPause()
+
             guard let self, blockSync == false else {
                 return
             }

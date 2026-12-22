@@ -7,8 +7,8 @@ import Foundation
 /// What the extension is transferring right now, told to the app about once a second for its status window.
 ///
 /// Each request of the system (a download, a creation, a change) is entered when it starts and taken out when it ends.
-/// The speed is what the transfers gained between two samples; a transfer which ended between them counts with the
-/// rest of its bytes.
+/// The speed is what the transfers gained between two timed samples; a transfer which ended between them counts with
+/// the rest of its bytes. Every report is made and sent on one queue, so the app never gets an older one after a newer.
 ///
 public final class TransferBoard: @unchecked Sendable {
     public struct Snapshot: Codable, Equatable, Sendable {
@@ -36,6 +36,7 @@ public final class TransferBoard: @unchecked Sendable {
     static let remembered = 10
 
     private struct Entry {
+        let key: String
         let name: String
         let upload: Bool
         let bytes: Int64
@@ -48,15 +49,18 @@ public final class TransferBoard: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [UUID: Entry] = [:]
     private var order = 0
+    /// Counts every start and end, so the timer knows whether anything happened since its last sample.
+    private var changes = 0
     private var endedUpload: Int64 = 0
     private var endedDownload: Int64 = 0
     private var uploadSpeed: Int64 = 0
     private var downloadSpeed: Int64 = 0
-    private var failed: [String] = []
+    /// The items whose last request failed: what tells them apart, and their name.
+    private var failed: [(key: String, name: String)] = []
     private var paused: Double = 0
     private var report: (@Sendable (String) -> Void)?
     private var timer: DispatchSourceTimer?
-    private var lastSample = Date()
+    private var lastSample = ProcessInfo.processInfo.systemUptime
     private let queue = DispatchQueue(label: "dev.fesko.maccloud.transfers")
 
     public init() {}
@@ -68,16 +72,27 @@ public final class TransferBoard: @unchecked Sendable {
         lock.unlock()
     }
 
-    public func start(_ id: UUID, name: String, upload: Bool, bytes: Int64, progress: Progress?) {
+    ///
+    /// Enters a transfer.
+    ///
+    /// - Parameter key: What tells the item apart from others of the same name, such as its identifier or its place.
+    ///
+    public func start(_ id: UUID, key: String, name: String, upload: Bool, bytes: Int64, progress: Progress?) {
         lock.lock()
         order += 1
-        entries[id] = Entry(name: name, upload: upload, bytes: max(bytes, 0), progress: progress, order: order)
-        let needsTimer = timer == nil
-        lock.unlock()
+        changes += 1
+        entries[id] = Entry(key: key, name: name, upload: upload, bytes: max(bytes, 0), progress: progress, order: order)
 
-        if needsTimer {
-            startTimer()
+        if timer == nil {
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + 1, repeating: 1)
+            timer.setEventHandler { [weak self] in self?.tick() }
+            self.timer = timer
+            lastSample = ProcessInfo.processInfo.systemUptime
+            timer.resume()
         }
+
+        lock.unlock()
     }
 
     public func finish(_ id: UUID, failed didFail: Bool) {
@@ -88,10 +103,11 @@ public final class TransferBoard: @unchecked Sendable {
             return
         }
 
-        failed.removeAll { $0 == entry.name }
+        changes += 1
+        failed.removeAll { $0.key == entry.key }
 
         if didFail {
-            failed.append(entry.name)
+            failed.append((entry.key, entry.name))
             failed.removeFirst(max(failed.count - Self.remembered, 0))
         } else if entry.upload {
             endedUpload += max(entry.bytes - entry.done, 0)
@@ -103,7 +119,9 @@ public final class TransferBoard: @unchecked Sendable {
     /// Takes a transfer out without counting its remaining bytes and without calling it failed.
     public func drop(_ id: UUID) {
         lock.lock()
-        entries.removeValue(forKey: id)
+        if entries.removeValue(forKey: id) != nil {
+            changes += 1
+        }
         lock.unlock()
     }
 
@@ -111,58 +129,83 @@ public final class TransferBoard: @unchecked Sendable {
         lock.lock()
         paused = value
         lock.unlock()
-        send(sample(after: 0))
+        reportNow()
     }
 
-    /// Reads the progress of every transfer and works out the speeds over the given time.
+    ///
+    /// Reads the progress of every transfer.
+    ///
+    /// - Parameter seconds: The time since the last timed sample, over which the speeds are worked out. With 0 this only
+    ///   looks: nothing is kept, so the next timed sample still counts all that was gained.
+    ///
     @discardableResult
     public func sample(after seconds: Double) -> Snapshot {
         lock.lock()
         defer { lock.unlock() }
 
-        var gainedUpload = endedUpload
-        var gainedDownload = endedDownload
-        endedUpload = 0
-        endedDownload = 0
+        let timed = seconds > 0
+        var gainedUpload = timed ? endedUpload : 0
+        var gainedDownload = timed ? endedDownload : 0
+        var shown: [Entry] = []
+
+        if timed {
+            endedUpload = 0
+            endedDownload = 0
+        }
 
         for (id, var entry) in entries {
             let fraction = min(max(entry.progress?.fractionCompleted ?? 0, 0), 1)
             let done = max(entry.done, Int64(Double(entry.bytes) * fraction))
             let gained = done - entry.done
-            entry.speed = seconds > 0 ? Int64(Double(gained) / seconds) : entry.speed
-            entry.done = done
-            entries[id] = entry
 
-            if entry.upload {
-                gainedUpload += gained
+            if timed {
+                entry.speed = Int64(Double(gained) / seconds)
+                entry.done = done
+                entries[id] = entry
+
+                if entry.upload {
+                    gainedUpload += gained
+                } else {
+                    gainedDownload += gained
+                }
             } else {
-                gainedDownload += gained
+                entry.done = done
             }
+
+            shown.append(entry)
         }
 
-        if seconds > 0 {
+        if timed {
             // Half of the last value is kept, so the figure does not jump with every chunk.
             uploadSpeed = entries.isEmpty && gainedUpload == 0 ? 0 : (uploadSpeed + Int64(Double(gainedUpload) / seconds)) / 2
             downloadSpeed = entries.isEmpty && gainedDownload == 0 ? 0 : (downloadSpeed + Int64(Double(gainedDownload) / seconds)) / 2
         }
 
-        let running = entries.values.sorted { $0.order < $1.order }
+        shown.sort { $0.order < $1.order }
 
         return Snapshot(
-            transfers: running.prefix(Self.listed).map {
+            transfers: shown.prefix(Self.listed).map {
                 Snapshot.Transfer(name: $0.name, upload: $0.upload, bytes: $0.bytes, done: $0.done, speed: $0.speed)
             },
-            count: running.count,
+            count: shown.count,
             uploadSpeed: uploadSpeed,
             downloadSpeed: downloadSpeed,
-            failed: failed,
+            failed: failed.map(\.name),
             pausedUntil: paused
         )
     }
 
-    /// Sends the present state at once: the app asks for it when it connects.
+    /// Sends the present state without waiting for the next second: the app asks for it when it connects.
     public func reportNow() {
-        send(sample(after: 0))
+        queue.async { [weak self] in
+            guard let self else { return }
+            send(sample(after: 0))
+        }
+    }
+
+    /// Waits until every report asked for so far has been sent.
+    func flush() {
+        queue.sync {}
     }
 
     private func send(_ snapshot: Snapshot) {
@@ -177,40 +220,25 @@ public final class TransferBoard: @unchecked Sendable {
         report(text)
     }
 
-    private func startTimer() {
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 1, repeating: 1)
-        timer.setEventHandler { [weak self] in self?.tick() }
-
-        lock.lock()
-        guard self.timer == nil else {
-            lock.unlock()
-            return
-        }
-        self.timer = timer
-        lastSample = Date()
-        lock.unlock()
-
-        timer.resume()
-    }
-
     private func tick() {
         lock.lock()
-        let now = Date()
-        let seconds = now.timeIntervalSince(lastSample)
+        let now = ProcessInfo.processInfo.systemUptime
+        let seconds = now - lastSample
         lastSample = now
+        let seen = changes
         lock.unlock()
 
         let snapshot = sample(after: max(seconds, 0.1))
         send(snapshot)
 
-        // The last snapshot said that nothing runs: no need to say it again every second.
+        // The last snapshot said that nothing runs: no need to say it again every second. Something which started or
+        // ended since that sample was taken is told by the next one.
         guard snapshot.count == 0, snapshot.uploadSpeed == 0, snapshot.downloadSpeed == 0 else {
             return
         }
 
         lock.lock()
-        if entries.isEmpty {
+        if entries.isEmpty, changes == seen {
             timer?.cancel()
             timer = nil
         }
