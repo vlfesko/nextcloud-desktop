@@ -32,6 +32,8 @@ public class MockRemoteItem: Equatable {
     public var versionIdentifierAsListedByParent: String?
     /// The mount type the server reports, `""` for the user's own storage.
     public var mountType = ""
+    /// What the server app `mac_attributes` keeps for the item.
+    public var macAttributes = MacAttributes()
     /// The content type the server lists, if it differs from the default of the item's kind.
     public var contentType: String?
     public var size: Int64 {
@@ -218,6 +220,7 @@ public class MockRemoteItem: Equatable {
         file.trashbinOriginalLocation = trashbinOriginalLocation ?? ""
         file.quotaAvailableBytes = quotaAvailableBytes
         file.quotaUsedBytes = quotaUsedBytes
+        file.downloadURL = macAttributes.json
         return file
     }
 
@@ -248,7 +251,7 @@ public class MockRemoteItem: Equatable {
             )
         }
 
-        return SendableItemMetadata(
+        var metadata = SendableItemMetadata(
             ocId: identifier,
             account: account.ncKitAccount,
             classFile: directory ? NKTypeClassFile.directory.rawValue : "",
@@ -283,5 +286,8 @@ public class MockRemoteItem: Equatable {
             user: account.username,
             userId: account.id
         )
+        metadata.macAttributes = macAttributes
+
+        return metadata
     }
 }

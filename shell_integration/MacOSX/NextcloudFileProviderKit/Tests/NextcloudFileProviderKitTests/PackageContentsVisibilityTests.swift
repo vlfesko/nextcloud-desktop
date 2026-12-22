@@ -29,8 +29,8 @@ final class PackageContentsVisibilityTests: NextcloudFileProviderKitTestCase {
         var metadata = SendableItemMetadata(ocId: ocId, fileName: fileName, account: Self.account)
         metadata.serverUrl = relativeFolder.isEmpty ? Self.account.davFilesUrl : Self.account.davFilesUrl + "/" + relativeFolder
         metadata.directory = directory
-        // The server lists folders with this type, which lets their name declare a package.
         metadata.contentType = directory ? "httpd/unix-directory" : ""
+        metadata.macAttributes.package = directory && fileName.hasSuffix(".rtfd") && ocId != "folder-synced-item-by-item" ? true : nil
         metadata.downloaded = downloaded
         return metadata
     }
@@ -200,14 +200,15 @@ final class PackageContentsVisibilityTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(dbManager.ancestorContainerIdentifiers(ofFileItemsWithOcIds: ["package"]), [NSFileProviderItemIdentifier("projects"), .rootContainer])
     }
 
-    /// A bundle renamed to a name which declares no package is a folder of items for the system again, so its contents count as items despite its recorded entries.
-    func testRenamedBundleIsAFolderAgain() {
-        let renamed = row("renamed", "Report", directory: true)
+    /// A package stays one when it is renamed to a name which declares none, as it does for the system.
+    func testRenamedPackageStaysAPackage() {
+        var renamed = row("renamed", "Report", directory: true)
+        renamed.macAttributes.package = true
         dbManager.addItemMetadata(renamed)
         recordBundle("renamed")
 
-        XCTAssertFalse(dbManager.insidePackageTest()(row("child", "TXT.rtf", in: "Report")))
-        XCTAssertFalse(dbManager.isPackage(renamed))
+        XCTAssertTrue(dbManager.insidePackageTest()(row("child", "TXT.rtf", in: "Report")))
+        XCTAssertTrue(dbManager.isPackage(renamed))
     }
 
     /// A package the system lists as materialized counts as downloaded, also after a failed download cleared the flag, so it is offered for removal.

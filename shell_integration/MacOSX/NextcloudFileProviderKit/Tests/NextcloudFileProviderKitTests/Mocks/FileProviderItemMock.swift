@@ -2,16 +2,23 @@
 //  SPDX-License-Identifier: GPL-2.0-or-later
 
 import FileProvider
+import UniformTypeIdentifiers
 
 final class MockFileProviderItem: NSObject, NSFileProviderItemProtocol {
     var itemIdentifier: NSFileProviderItemIdentifier
     var filename: String
     var isUploaded: Bool
+    var contentType: UTType
+    var fileSystemFlags: NSFileProviderFileSystemFlags
+    var symlinkTargetPath: String?
 
-    init(identifier: NSFileProviderItemIdentifier, filename: String, isUploaded: Bool) {
+    init(identifier: NSFileProviderItemIdentifier, filename: String, isUploaded: Bool = false, contentType: UTType = .data, fileSystemFlags: NSFileProviderFileSystemFlags = [.userReadable, .userWritable], symlinkTargetPath: String? = nil) {
         itemIdentifier = identifier
         self.filename = filename
         self.isUploaded = isUploaded
+        self.contentType = contentType
+        self.fileSystemFlags = fileSystemFlags
+        self.symlinkTargetPath = symlinkTargetPath
     }
 
     var parentItemIdentifier: NSFileProviderItemIdentifier {

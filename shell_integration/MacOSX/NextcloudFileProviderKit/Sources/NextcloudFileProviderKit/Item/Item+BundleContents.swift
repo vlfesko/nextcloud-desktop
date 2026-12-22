@@ -9,16 +9,16 @@ import NextcloudFileProviderXPC
 import NextcloudKit
 
 extension Item {
-    /// A file or folder inside a local bundle, with its path relative to the bundle.
-    typealias BundleEntry = (relativePath: String, isDirectory: Bool, size: Int64, creationDate: Date?, modificationDate: Date?)
+    /// A file, folder or symbolic link inside a local bundle, with its path relative to the bundle.
+    typealias BundleEntry = (relativePath: String, isDirectory: Bool, size: Int64, creationDate: Date?, modificationDate: Date?, attributes: MacAttributes)
 
     /// The outcome of a bundle transfer: the bundle afterwards, whether a conflict stopped the transfer, or an error.
     typealias BundleTransferResult = (item: Item?, conflict: Bool, error: Error?)
 
     ///
-    /// Lists the contents of the local bundle at `url`, each folder before its contents, together with the first entry which keeps the bundle from being synchronized: a symbolic link, an executable, or a name the server refuses.
+    /// Lists the contents of the local bundle at `url`, each folder before its contents, together with the first entry whose name the server refuses.
     ///
-    /// The server stores neither symbolic links nor file modes, and a bundle synchronized without them is corrupt. A name the server refuses would leave the bundle half transferred.
+    /// Such a name would leave the bundle half transferred.
     ///
     static func bundleEntries(at url: URL, account: Account, remoteInterface: RemoteInterface) async throws -> (entries: [BundleEntry], unsupportedEntry: String?) {
         let fileManager = FileManager.default
@@ -41,20 +41,28 @@ extension Item {
             let attributes = try fileManager.attributesOfItem(atPath: entryUrl.path)
             let type = attributes[.type] as? FileAttributeType
 
-            guard type != .typeSymbolicLink, !serverRefuses((relativePath as NSString).lastPathComponent, capabilities: capabilities) else {
+            guard !serverRefuses((relativePath as NSString).lastPathComponent, capabilities: capabilities) else {
                 return ([], relativePath)
             }
 
-            if type == .typeRegular, let permissions = attributes[.posixPermissions] as? NSNumber, permissions.intValue & 0o111 != 0, holdsCode(at: entryUrl) {
-                return ([], relativePath)
+            var attributesToKeep = MacAttributes()
+            var size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+
+            if type == .typeSymbolicLink {
+                let target = try fileManager.destinationOfSymbolicLink(atPath: entryUrl.path)
+                attributesToKeep.link = target
+                size = Int64(target.utf8.count)
+            } else if type == .typeRegular, let permissions = attributes[.posixPermissions] as? NSNumber, permissions.uint16Value & S_IXUSR != 0 {
+                attributesToKeep.executable = true
             }
 
             entries.append((
                 relativePath: relativePath,
                 isDirectory: type == .typeDirectory,
-                size: (attributes[.size] as? NSNumber)?.int64Value ?? 0,
+                size: size,
                 creationDate: attributes[.creationDate] as? Date,
-                modificationDate: attributes[.modificationDate] as? Date
+                modificationDate: attributes[.modificationDate] as? Date,
+                attributes: attributesToKeep
             ))
         }
 
@@ -80,31 +88,6 @@ extension Item {
             || (files?.forbiddenFilenameBasenames ?? []).contains { $0.lowercased() == basename.lowercased() }
             || (files?.forbiddenFilenameCharacters ?? []).contains { !$0.isEmpty && name.contains($0) }
             || extensions.contains { !$0.isEmpty && lowercased.hasSuffix($0.lowercased()) }
-    }
-
-    ///
-    /// Whether a file with an execute bit holds code, so that a document copied from a volume which marks every file executable still counts as a document.
-    ///
-    private static func holdsCode(at url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else {
-            return true
-        }
-
-        defer { try? handle.close() }
-
-        let head = [UInt8]((try? handle.read(upToCount: 4)) ?? Data())
-
-        if head.count >= 2, head[0] == 0x23, head[1] == 0x21 {
-            return true
-        }
-
-        guard head.count == 4 else {
-            return false
-        }
-
-        let magic = UInt32(head[0]) << 24 | UInt32(head[1]) << 16 | UInt32(head[2]) << 8 | UInt32(head[3])
-        // Mach-O and universal binaries, in either byte order.
-        return [0xFEED_FACE, 0xFEED_FACF, 0xCEFA_EDFE, 0xCFFA_EDFE, 0xCAFE_BABE, 0xBEBA_FECA, 0xCAFE_BABF, 0xBFBA_FECA].contains(magic)
     }
 
     ///
@@ -217,6 +200,7 @@ extension Item {
             progress: Progress(),
             dbManager: dbManager,
             adoptsExistingFolder: false,
+            attributes: MacAttributes(package: true),
             log: log
         )
         var rootItem = createdItem
@@ -244,6 +228,15 @@ extension Item {
             guard dbManager.setBundleSyncBaseEntry(ocId: createdItem.metadata.ocId, path: "", entry: ("", true, 0, 0), durability: .full) else {
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
+        }
+
+        if let folder = rootItem, folder.metadata.macAttributes.package != true {
+            // The server ignored the header of the creation, or an earlier attempt ended before this.
+            guard let marked = await folder.markedAsPackage(dbManager: dbManager) else {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
+
+            rootItem = marked
         }
 
         guard let rootItem else {
@@ -714,7 +707,7 @@ extension Item {
 
             let key = Self.bundleKey(local.relativePath)
 
-            guard let known = base[key], replaced[key] == nil, server.entries[key] != nil else {
+            guard let known = base[key], replaced[key] == nil, let onServer = server.entries[key], onServer.macAttributes.link == local.attributes.link else {
                 return true
             }
 
@@ -730,7 +723,7 @@ extension Item {
         }
 
         // An empty file has nothing to stage, so it is written in place.
-        let stagedKeys = replacesServerCopy ? Set(entries.filter { !$0.isDirectory && $0.size > 0 }.map { Self.bundleKey($0.relativePath) }).intersection(pendingKeys) : []
+        let stagedKeys = replacesServerCopy ? Set(entries.filter { !$0.isDirectory && $0.size > 0 && $0.attributes.link == nil }.map { Self.bundleKey($0.relativePath) }).intersection(pendingKeys) : []
 
         // Bytes for files, one unit for each folder, each placement of a staged file, each removal and the final listing.
         progress.totalUnitCount = pendingBytes + Int64(entries.filter(\.isDirectory).count + stagedKeys.count + replaced.count) + 1
@@ -830,6 +823,32 @@ extension Item {
                 }
 
                 progress.completedUnitCount += 1
+            } else if let target = entry.attributes.link {
+                guard pendingKeys.contains(key) else {
+                    return nil
+                }
+
+                let (link, error) = await Self.uploadLink(
+                    to: target,
+                    remotePath: targetPath,
+                    condition: writeOptions(key).customHeader ?? [:],
+                    modificationDate: entry.modificationDate,
+                    account: account,
+                    remoteInterface: remoteInterface,
+                    dbManager: dbManager,
+                    log: logger.log
+                )
+
+                guard let link else {
+                    if (error as? NSFileProviderError)?.code == .filenameCollision {
+                        return conflict("The server copy of the bundle changed during the transfer.")
+                    }
+
+                    return (nil, false, error)
+                }
+
+                progress.completedUnitCount += entry.size
+                dbManager.setBundleSyncBaseEntry(ocId: ocId, path: key, entry: (link.etag, false, entry.size, entry.modificationDate?.timeIntervalSince1970 ?? Double(FilesDatabaseManager.bundleBaseUnknownLocalValue)))
             } else if pendingKeys.contains(key) {
                 var etag: String?
                 var placed = false
@@ -884,9 +903,30 @@ extension Item {
                     etag = uploaded.etag
                 }
 
+                if etag != nil, entry.attributes != (existing?.macAttributes ?? .init()) {
+                    let recorded = await Self.recordAttributes(entry.attributes, of: nil, size: entry.size, at: targetPath, account: account, remoteInterface: remoteInterface)
+
+                    guard recorded.error == .success else {
+                        return await changedOrFailure(recorded.error)
+                    }
+
+                    etag = recorded.etag
+                }
+
                 // Without an etag the entry stays unrecorded, so the check at the end of the transfer reports a conflict rather than guessing whose version the server holds.
                 if let etag {
                     dbManager.setBundleSyncBaseEntry(ocId: ocId, path: key, entry: (etag, false, entry.size, entry.modificationDate?.timeIntervalSince1970 ?? Double(FilesDatabaseManager.bundleBaseUnknownLocalValue)))
+                }
+            } else if let existing, existing.macAttributes != entry.attributes {
+                // Only the right to execute changed.
+                let recorded = await Self.recordAttributes(entry.attributes, of: existing.ocId, size: existing.size, at: targetPath, account: account, remoteInterface: remoteInterface)
+
+                guard recorded.error == .success else {
+                    return await changedOrFailure(recorded.error)
+                }
+
+                if let etag = recorded.etag, let known = base[key] {
+                    dbManager.setBundleSyncBaseEntry(ocId: ocId, path: key, entry: (etag, false, known.size, known.modificationDate))
                 }
             }
 

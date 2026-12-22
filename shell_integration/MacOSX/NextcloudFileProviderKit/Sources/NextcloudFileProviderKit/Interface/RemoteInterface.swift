@@ -143,6 +143,9 @@ public protocol RemoteInterface: Sendable {
         taskHandler: @Sendable @escaping (_ task: URLSessionTask) -> Void
     ) async -> (account: String, files: [NKFile], data: AFDataResponse<Data>?, error: NKError)
 
+    /// Replace the Mac attributes the server keeps beside the item.
+    func setMacAttributes(_ attributes: MacAttributes, remotePath: String, account: Account) async -> NKError
+
     func delete(
         remotePath: String,
         account: Account,

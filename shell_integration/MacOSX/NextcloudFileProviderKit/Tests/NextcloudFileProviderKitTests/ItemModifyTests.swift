@@ -1773,7 +1773,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         }
     }
 
-    /// Verify the framework callback sequence caused by excluding a remotely synced bundle which gained a symbolic link.
+    /// Verify the framework callback sequence caused by excluding a remotely synced bundle which gained a name the server refuses.
     func testModifyRemoteBundleExclusionDoesNotDeleteRemoteBundle() async throws {
         let bundleFilename = "test.key"
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
@@ -1787,6 +1787,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
             userId: Self.account.id,
             serverUrl: Self.account.serverUrl
         )
+        remoteBundle.macAttributes.package = true
         remoteBundle.parent = rootItem
         rootItem.children.append(remoteBundle)
 
@@ -1805,7 +1806,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let (modifiedItem, error) = try await bundleItem.modify(
             itemTarget: bundleItem,
             changedFields: [.contents],
-            contents: LocalBundleFixture.make(named: bundleFilename, withSymbolicLink: true),
+            contents: LocalBundleFixture.make(named: bundleFilename, withRefusedName: true),
             dbManager: Self.dbManager
         )
 
@@ -1839,7 +1840,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
     }
 
-    /// A package on the ignore list which gained a symbolic link is still excluded from sync on modification, but without the bundle warning in the activity view.
+    /// A package on the ignore list which gained a name the server refuses is still excluded from sync on modification, but without the bundle warning in the activity view.
     func testModifyIgnoredBundleIsExcludedWithoutBundleReport() async {
         let proxy = ExclusionCapturingAppProxy()
         let (bundleMetadata, modifiedItem, error) = await modifyBundleWithIgnoreList(named: "Talk.key", appProxy: proxy)
@@ -1850,7 +1851,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(proxy.captured.isEmpty)
     }
 
-    /// A package that is not on the ignore list produces the bundle warning when it gains a symbolic link.
+    /// A package that is not on the ignore list produces the bundle warning when it gains a name the server refuses.
     func testModifyBundleNotOnIgnoreListReportsExclusion() async {
         let proxy = ExclusionCapturingAppProxy()
         let filename = "Presentation.pages"
@@ -1860,7 +1861,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
         XCTAssertEqual(proxy.captured.map(\.fileName), [filename])
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Current")))
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Icon\r")))
     }
 
     /// A package renamed off the ignore list still produces the bundle warning, because it is refused without being on the list.
@@ -1872,7 +1873,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
         XCTAssertEqual(proxy.captured.count, 1)
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Current")))
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Icon\r")))
     }
 
     /// A package moved out of an ignored folder still produces the bundle warning, because it is refused without being on the list.
@@ -1890,12 +1891,13 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertTrue(Self.dbManager.isItemExcludedFromSync(ocId: bundleMetadata.ocId))
         XCTAssertEqual(proxy.captured.count, 1)
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Current")))
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("Icon\r")))
     }
 
     /// A bundle on the server as this client last transferred it: `Index.zip` and `Data/image.png`, with matching bundle base entries and modification dates equal to the local fixture's.
     private func makeSyncedBundle(named name: String = "test.key", localUrl: URL, remoteInterface: MockRemoteInterface) throws -> (Item, MockRemoteItem) {
         let remoteBundle = MockRemoteItem(identifier: "\(name)-id", name: name, remotePath: Self.account.davFilesUrl + "/" + name, directory: true, account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        remoteBundle.macAttributes.package = true
         remoteBundle.parent = rootItem
         rootItem.children.append(remoteBundle)
 
@@ -2335,6 +2337,8 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let (_, remoteBundle) = try makeSyncedBundle(named: "Project.ncpkgtest", localUrl: localUrl, remoteInterface: remoteInterface)
         var storedMetadata = try XCTUnwrap(Self.dbManager.itemMetadata(ocId: "Project.ncpkgtest-id"))
         storedMetadata.contentType = UTType.folder.identifier
+        storedMetadata.macAttributes.package = nil
+        remoteBundle.macAttributes.package = nil
         Self.dbManager.addItemMetadata(storedMetadata)
         let stored = Item(metadata: storedMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
         var targetMetadata = storedMetadata
@@ -2347,6 +2351,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         XCTAssertNil(error)
         XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
+        XCTAssertEqual(remoteBundle.macAttributes, MacAttributes(package: true))
     }
 
     /// A large entry with a long path inside a bundle is uploaded in chunks.
@@ -2665,23 +2670,96 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
     }
 
-    /// A Mach-O file with an execute bit excludes the bundle like a script does.
-    func testModifyBundleWithMachOExecutableIsExcluded() async throws {
+    /// A change of the right to execute alone reaches the server without another upload.
+    func testModifyBundleRecordsRightToExecuteWithoutUpload() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let localUrl = try LocalBundleFixture.make(named: "test.key")
-        let (item, _) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
-        let tool = localUrl.appendingPathComponent("Data/tool")
-        try Data([0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00]).write(to: tool)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: localUrl.appendingPathComponent("Index.zip").path)
 
         let (_, error) = await modifyBundleContents(item, contents: localUrl)
 
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertNil(error)
         XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        let index = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+        XCTAssertEqual(index.macAttributes, MacAttributes(executable: true))
+        XCTAssertEqual(Self.dbManager.bundleSyncBase(ocId: item.metadata.ocId)?["Index.zip"]?.etag, index.versionIdentifier)
     }
 
-    /// A synchronized bundle which gained an executable file is excluded, and its server copy stays.
-    func testModifyBundleWithExecutableIsExcluded() async throws {
+    /// A file replaced by a link, and a link pointed elsewhere, are links on the server too.
+    func testModifyBundleReplacesFileWithLinkAndRetargetsIt() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let index = localUrl.appendingPathComponent("Index.zip")
+        var current = item
+
+        for target in ["Data", "Data/image.png"] {
+            try FileManager.default.removeItem(at: index)
+            try FileManager.default.createSymbolicLink(atPath: index.path, withDestinationPath: target)
+
+            let (modified, error) = await modifyBundleContents(current, contents: localUrl)
+
+            XCTAssertNil(error)
+            current = try XCTUnwrap(modified)
+            let link = try XCTUnwrap(remoteBundle.children.first { $0.name == "Index.zip" })
+            XCTAssertEqual(link.macAttributes, MacAttributes(link: target))
+            XCTAssertEqual(link.data, Data(target.utf8))
+        }
+
+        XCTAssertEqual(rootItem.children.filter { $0.name.contains("conflicted") }.count, 0)
+    }
+
+    private func makeSyncedFile(_ attributes: MacAttributes, remoteInterface: MockRemoteInterface) -> (Item, MockRemoteItem) {
+        let remote = MockRemoteItem(identifier: "file-id", versionIdentifier: "v1", name: "file", remotePath: Self.account.davFilesUrl + "/file", data: Data("old".utf8), account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        remote.macAttributes = attributes
+        remote.parent = rootItem
+        rootItem.children.append(remote)
+        var metadata = remote.toNKFile().toItemMetadata()
+        metadata.downloaded = true
+        Self.dbManager.addItemMetadata(metadata)
+
+        return (Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager), remote)
+    }
+
+    /// The new ETag of a file whose bytes did not change must not make the system download it again.
+    func testModifyRightToExecuteKeepsContentVersion() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, remote) = makeSyncedFile(.init(), remoteInterface: remoteInterface)
+        let target = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: .data, fileSystemFlags: [.userReadable, .userWritable, .userExecutable])
+
+        let (modified, error) = await item.modify(itemTarget: target, changedFields: [.fileSystemFlags], contents: nil, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remote.macAttributes, MacAttributes(executable: true))
+        XCTAssertEqual(modified?.fileSystemFlags.contains(.userExecutable), true)
+        XCTAssertEqual(modified?.metadata.etag, remote.versionIdentifier)
+        XCTAssertNotEqual(remote.versionIdentifier, "v1")
+        XCTAssertEqual(modified?.itemVersion.contentVersion, item.itemVersion.contentVersion)
+        XCTAssertNotEqual(modified?.itemVersion.metadataVersion, item.itemVersion.metadataVersion)
+    }
+
+    func testModifyRetargetsSymbolicLink() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, remote) = makeSyncedFile(.init(link: "old"), remoteInterface: remoteInterface)
+        XCTAssertEqual(item.contentType, .symbolicLink)
+
+        let (modified, error) = await item.modify(
+            itemTarget: MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: .symbolicLink, symlinkTargetPath: "new"),
+            changedFields: [.contents],
+            contents: nil,
+            dbManager: Self.dbManager
+        )
+
+        XCTAssertNil(error)
+        XCTAssertEqual(modified?.symlinkTargetPath, "new")
+        XCTAssertEqual(remote.macAttributes, MacAttributes(link: "new"))
+        XCTAssertEqual(remote.data, Data("new".utf8))
+        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"v1\"")
+    }
+
+    /// A synchronized bundle which gained an executable file keeps synchronizing, and the file keeps its right.
+    func testModifyBundleUploadsExecutable() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let localUrl = try LocalBundleFixture.make(named: "test.key", withExecutable: true)
         let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
@@ -2689,10 +2767,9 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         let (_, error) = await modifyBundleContents(item, contents: localUrl, appProxy: proxy)
 
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
-        XCTAssertNil(remoteBundle.children.first { $0.name == "run.sh" })
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleGainedUnsupportedEntry("run.sh")))
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "run.sh" }?.macAttributes, MacAttributes(executable: true))
+        XCTAssertTrue(proxy.captured.isEmpty)
     }
 
     /// When the bundle changed on the server too, the server copy stays untouched, the local version goes to a conflict copy of the whole bundle, and the system is told to fetch the server version.
@@ -2958,7 +3035,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let (modifiedItem, error) = await bundleItem.modify(
             itemTarget: targetItem,
             changedFields: changedFields,
-            contents: try? LocalBundleFixture.make(named: filename, withSymbolicLink: true),
+            contents: try? LocalBundleFixture.make(named: filename, withRefusedName: true),
             ignoredFiles: IgnoredFilesMatcher(ignoreList: ignoreList, log: FileProviderLogMock()),
             domain: NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-package"), displayName: "test"),
             dbManager: Self.dbManager,

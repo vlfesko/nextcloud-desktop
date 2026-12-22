@@ -14,7 +14,9 @@ public extension Item {
     ///
     /// Create a new folder on the server.
     ///
-    /// - Parameter adoptsExistingFolder: Whether a folder already at `remotePath` is returned instead of a collision.
+    /// - Parameters:
+    ///   - adoptsExistingFolder: Whether a folder already at `remotePath` is returned instead of a collision.
+    ///   - attributes: What the server is to keep beside the folder.
     ///
     static func createNewFolder(
         itemTemplate: NSFileProviderItem?,
@@ -27,6 +29,7 @@ public extension Item {
         progress _: Progress,
         dbManager: FilesDatabaseManager,
         adoptsExistingFolder: Bool = true,
+        attributes: MacAttributes = .init(),
         log: any FileProviderLogging
     ) async -> (Item?, Error?) {
         let logger = FileProviderLogger(category: "Item", log: log)
@@ -38,7 +41,7 @@ public extension Item {
         // processing didUpdate renames. If it does not, wrapping rename propagation in an
         // NSFileCoordinator coordinated write would notify registered presenters.
         let (_, _, _, createError) = await remoteInterface.createFolder(
-            remotePath: remotePath, account: account, options: .init(), taskHandler: { task in
+            remotePath: remotePath, account: account, options: attributes == .init() ? .init() : .init(customHeader: attributes.headers), taskHandler: { task in
                 if let domain, let itemTemplate {
                     NSFileProviderManager(for: domain)?.register(
                         task,
@@ -337,13 +340,6 @@ public extension Item {
         let logger = FileProviderLogger(category: "Item", log: log)
         let tempId = itemTemplate.itemIdentifier.rawValue
 
-        guard itemTemplate.contentType != .symbolicLink else {
-            logger.error(
-                "Cannot create item \(tempId), symbolic links not supported."
-            )
-            return (nil, NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError))
-        }
-
         if options.contains(.mayAlreadyExist) {
             // TODO: This needs to be properly handled with a check in the db
             logger.info(
@@ -461,21 +457,8 @@ public extension Item {
             """
         )
 
-        // Bundles and packages (`.app`, `.key`, `.pages`, `.fcpbundle`, …) are folders that the system presents as atomic files, so their contents arrive here at once rather than item by item.
-        // A plain file whose name only looks like a bundle is uploaded as a file below.
-        if itemTemplateIsFolder, itemTemplate.isBundleOrPackage, url == nil {
-            // Without contents, the system hands over a bundle such as a `.framework` item by item, which drops its symbolic links one by one, so it stays on this Mac as a whole.
-            logger.info("Refusing to sync bundle whose contents the system hands over item by item.", [.name: itemTemplate.filename])
-
-            if let domain {
-                ItemExclusionReporter.report(relativePath: relativePath, fileName: itemTemplate.filename, reason: .bundleWithUnsupportedEntry(itemTemplate.filename), domainIdentifier: domain.identifier, appProxy: appProxy, log: log)
-            }
-
-            return await Item.createIgnored(basedOn: itemTemplate, parentItemRemotePath: parentItemRemotePath, contents: url, account: account, remoteInterface: remoteInterface, progress: progress, dbManager: dbManager, log: log)
-        }
-
-        // The system can hand over a package with the type of a plain folder, so the type its name declares decides as well, as in a modification.
-        if itemTemplateIsFolder, itemTemplate.isBundleOrPackage || Self.isBundleOrPackage(contentType: Self.directoryContentType(named: itemTemplate.filename), filename: itemTemplate.filename), let url {
+        // A package whose contents arrive with it is one unit for the system. Without contents it is a folder whose items follow one by one.
+        if itemTemplateIsFolder, let url {
             let listing: (entries: [BundleEntry], unsupportedEntry: String?)
 
             do {
@@ -515,6 +498,18 @@ public extension Item {
             )
         }
 
+        if itemTemplate.contentType == .symbolicLink {
+            return await createSymbolicLink(
+                basedOn: itemTemplate,
+                remotePath: newServerUrlFileName,
+                parentKeepDownloaded: parentKeepDownloaded,
+                account: account,
+                remoteInterface: remoteInterface,
+                dbManager: dbManager,
+                log: log
+            )
+        }
+
         guard !itemTemplateIsFolder else {
             return await Self.createNewFolder(
                 itemTemplate: itemTemplate,
@@ -530,7 +525,7 @@ public extension Item {
             )
         }
 
-        return await Self.createNewFile(
+        let (item, error) = await Self.createNewFile(
             remotePath: newServerUrlFileName,
             localPath: fileNameLocalPath,
             itemTemplate: itemTemplate,
@@ -546,5 +541,11 @@ public extension Item {
             appProxy: appProxy,
             log: log
         )
+
+        guard let item, error == nil, itemTemplate.fileSystemFlags?.contains(.userExecutable) == true else {
+            return (item, error)
+        }
+
+        return await (item.settingExecutable(true, dbManager: dbManager), nil)
     }
 }

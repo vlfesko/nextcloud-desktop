@@ -21,6 +21,11 @@ extension NSFileProviderItemProtocol {
             return true
         }
 
+        // The type decides for a folder: the system hands over most bundles as folders with items.
+        guard contentType != .folder else {
+            return false
+        }
+
         let fileExtension = filename.fileExtension
 
         if fileExtension.isEmpty == false {

@@ -128,6 +128,7 @@ struct EnumeratedDirectoryReconciliationTests {
         let a = makeFolder("a", in: rootItem)
         let package = makeFolder("Report.rtfd", in: a)
         package.contentType = "httpd/unix-directory"
+        package.macAttributes.package = true
         let media = makeFolder("Media", in: package)
         makeFile("TXT.rtf", in: package)
         try await enumerate(rootItem)

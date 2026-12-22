@@ -208,22 +208,19 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(item.contentType, UTType.folder)
     }
 
-    func testPredictedBundleContentType() {
-        var metadata =
-            SendableItemMetadata(ocId: "test-id", fileName: "test.app", account: Self.account)
-        metadata.etag = "test-etag"
-        metadata.size = 12
-        metadata.directory = true
-        metadata.contentType = "httpd/unix-directory"
+    /// The name of a folder does not make it a package; how the system handed it over does.
+    func testFolderIsAPackageOnlyWhenMarked() {
+        for (name, isPackage, expected) in [("test.app", nil, UTType.folder), ("test.app", true, .applicationBundle), ("test", true, .package)] as [(String, Bool?, UTType)] {
+            var metadata = SendableItemMetadata(ocId: "test-id", fileName: name, account: Self.account)
+            metadata.directory = true
+            metadata.contentType = "httpd/unix-directory"
+            metadata.macAttributes.package = isPackage
 
-        let item = Item(
-            metadata: metadata,
-            parentItemIdentifier: .rootContainer,
-            account: Self.account,
-            remoteInterface: MockRemoteInterface(account: Self.account),
-            dbManager: Self.dbManager
-        )
-        XCTAssertTrue(item.contentType.conforms(to: .bundle))
+            let item = Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: MockRemoteInterface(account: Self.account), dbManager: Self.dbManager)
+
+            XCTAssertEqual(item.contentType, expected)
+            XCTAssertEqual(item.isBundleOrPackage, isPackage == true)
+        }
     }
 
     func testItemUserInfoLockingPropsFileLocked() {

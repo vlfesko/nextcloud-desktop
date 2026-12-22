@@ -22,8 +22,9 @@ use Sabre\HTTP\ResponseInterface;
 /**
  * The attributes of a file as one WebDAV property holding a JSON object, empty for a file without any.
  *
- * A write changes the ETag, so the other clients of the file learn of it. An upload can carry the attributes in a
- * header (Base64 of the JSON), so no listing between two requests shows a symbolic link as an ordinary file.
+ * A write changes the ETag, so the other clients of the file learn of it. An upload and the creation of a folder
+ * can carry the attributes in a header (Base64 of the JSON), so no listing between two requests shows a symbolic link as
+ * an ordinary file or a package as a folder.
  */
 class AttributesPlugin extends ServerPlugin {
 	public const PROPERTY = '{https://fesko.dev/ns}mac-attributes';
@@ -42,11 +43,14 @@ class AttributesPlugin extends ServerPlugin {
 
 	public function initialize(Server $server): void {
 		$this->server = $server;
+		$server->xml->namespaceMap['https://fesko.dev/ns'] = 'fx';
 		$server->on('preloadCollection', $this->preloadCollection(...));
 		$server->on('propFind', $this->propFind(...));
 		$server->on('propPatch', $this->propPatch(...));
-		$server->on('beforeMethod:PUT', $this->beforePut(...));
-		$server->on('afterMethod:PUT', $this->afterPut(...));
+		foreach (['PUT', 'MKCOL'] as $method) {
+			$server->on('beforeMethod:' . $method, $this->beforeCreation(...));
+			$server->on('afterMethod:' . $method, $this->afterCreation(...));
+		}
 	}
 
 	private function preloadCollection(PropFind $propFind, ICollection $collection): void {
@@ -102,13 +106,13 @@ class AttributesPlugin extends ServerPlugin {
 		});
 	}
 
-	private function beforePut(RequestInterface $request): void {
+	private function beforeCreation(RequestInterface $request): void {
 		if ($request->getHeader(self::HEADER) !== null && $this->headerAttributes($request) === false) {
 			throw new BadRequest('The attributes are not a Base64 encoded JSON object.');
 		}
 	}
 
-	private function afterPut(RequestInterface $request, ResponseInterface $response): void {
+	private function afterCreation(RequestInterface $request, ResponseInterface $response): void {
 		if ($request->getHeader(self::HEADER) === null || $response->getStatus() >= 300) {
 			return;
 		}

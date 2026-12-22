@@ -555,6 +555,12 @@ let mockCapabilities = ##"""
 """##
 
 public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
+    /// Whether the server takes the attributes sent with an upload.
+    public var hasMacAttributesApp = true
+    /// The answer to every separate change of the attributes, if it is to fail.
+    public var macAttributesError: NKError?
+    public private(set) var macAttributeUpdates = 0
+
     ///
     /// `RemoteInterface` makes it necessary to bypass its API to fully register a mocked account object.
     ///
@@ -923,7 +929,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     public func createFolder(
         remotePath: String,
         account: Account,
-        options _: NKRequestOptions = .init(),
+        options: NKRequestOptions = .init(),
         taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, ocId: String?, date: NSDate?, error: NKError) {
         var itemName: String
@@ -951,6 +957,7 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
             return (account.ncKitAccount, nil, nil, NKError(statusCode: 405, fallbackDescription: "The resource you tried to create already exists"))
         }
 
+        takeAttributes(from: options, for: item)
         parent.children.append(item)
         item.parent = parent
         return (account.ncKitAccount, item.identifier, item.creationDate as NSDate, .success)
@@ -1027,6 +1034,8 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
 
         let item = store(itemData, named: itemName, at: remotePath, in: parent, replacing: existingItem, newVersion: false, creationDate: creationDate, modificationDate: modificationDate, account: account)
 
+        takeAttributes(from: options, for: item)
+
         if let uploadResponseError {
             return (account.ncKitAccount, nil, nil, nil, 0, nil, uploadResponseError)
         }
@@ -1055,6 +1064,12 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         let size = item.size
         await uploadCompletionHandler?()
         return (account.ncKitAccount, identifier, etag, responseDate, size, nil, .success)
+    }
+
+    private func takeAttributes(from options: NKRequestOptions, for item: MockRemoteItem) {
+        if hasMacAttributesApp, let header = options.customHeader?[MacAttributes.header], let json = Data(base64Encoded: header) {
+            item.macAttributes = MacAttributes(json: String(decoding: json, as: UTF8.self))
+        }
     }
 
     /// Writes `data` over `existingItem`, which keeps its identifier and gets a new version if `newVersion` is set, or into a new item in `parent`.
@@ -1755,6 +1770,23 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
                 }
                 return generateReturn(files: files)
         }
+    }
+
+    public func setMacAttributes(_ attributes: MacAttributes, remotePath: String, account: Account) async -> NKError {
+        macAttributeUpdates += 1
+
+        if let macAttributesError {
+            return macAttributesError
+        }
+
+        guard let item = item(remotePath: remotePath, account: account.ncKitAccount) else {
+            return NKError(statusCode: 404, fallbackDescription: "File not found")
+        }
+
+        item.macAttributes = attributes
+        item.versionIdentifier = UUID().uuidString
+
+        return .success
     }
 
     public func delete(

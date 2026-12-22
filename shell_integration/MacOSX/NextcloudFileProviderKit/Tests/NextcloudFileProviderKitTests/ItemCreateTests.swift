@@ -1604,20 +1604,22 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(proxy.captured.isEmpty)
     }
 
-    /// A bundle with a symbolic link is excluded, nothing reaches the server, and the user is told why.
-    func testCreateBundleWithSymbolicLinkIsExcluded() async throws {
+    /// A symbolic link inside a bundle reaches the server as a link, not as the folder it points to.
+    func testCreateBundleKeepsSymbolicLink() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let proxy = ExclusionCapturingAppProxy()
         let bundleUrl = try LocalBundleFixture.make(named: "Test.app", withSymbolicLink: true)
 
         let (item, error) = await createBundle(bundleTemplate(named: "Test.app", contentType: .applicationBundle, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
 
-        XCTAssertNotNil(item)
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(rootItem.children.isEmpty)
-        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
-        XCTAssertEqual(proxy.captured.map(\.fileName), ["Test.app"])
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("Current")))
+        XCTAssertNil(error)
+        let remoteBundle = try XCTUnwrap(rootItem.children.first { $0.name == "Test.app" })
+        XCTAssertEqual(remoteBundle.macAttributes, MacAttributes(package: true))
+        XCTAssertEqual(item?.isBundleOrPackage, true)
+        let link = try XCTUnwrap(remoteBundle.children.first { $0.name == "Current" })
+        XCTAssertEqual(link.macAttributes, MacAttributes(link: "Data"))
+        XCTAssertEqual(link.data, Data("Data".utf8))
+        XCTAssertTrue(proxy.captured.isEmpty)
     }
 
     /// A new bundle never merges into a folder of the same name that this client did not create, so nothing in that folder is overwritten.
@@ -1665,25 +1667,30 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteBundle.children.first { $0.name == "Data" }?.children.first { $0.name == "image.png" }?.data, Data("image".utf8))
     }
 
-    /// A bundle with an executable file is excluded like one with a symbolic link, because the server keeps no file modes.
-    func testCreateBundleWithExecutableIsExcluded() async throws {
+    /// An executable file inside a bundle keeps its right to execute.
+    func testCreateBundleKeepsExecutable() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let proxy = ExclusionCapturingAppProxy()
         let bundleUrl = try LocalBundleFixture.make(named: "Tool.app", withExecutable: true)
 
-        let (_, error) = await createBundle(bundleTemplate(named: "Tool.app", contentType: .applicationBundle, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
+        let (item, error) = await createBundle(bundleTemplate(named: "Tool.app", contentType: .applicationBundle, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
 
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(rootItem.children.isEmpty)
-        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("run.sh")))
+        XCTAssertNil(error)
+        let remoteBundle = try XCTUnwrap(rootItem.children.first { $0.name == "Tool.app" })
+        XCTAssertEqual(remoteBundle.macAttributes, MacAttributes(package: true))
+        XCTAssertEqual(item?.isBundleOrPackage, true)
+        let script = try XCTUnwrap(remoteBundle.children.first { $0.name == "run.sh" })
+        XCTAssertEqual(script.macAttributes, MacAttributes(executable: true))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.macAttributes, MacAttributes())
+        XCTAssertTrue(proxy.captured.isEmpty)
     }
 
-    /// A bundle which the system creates without contents, such as a `.framework`, would lose its symbolic links item by item, so it stays on this Mac and the user is told.
-    func testCreateBundleWithoutContentsIsExcluded() async {
+    /// A bundle which the system creates without contents is a folder whose items follow one by one. An answer of another type would make the system create it again without end.
+    func testCreateBundleWithoutContentsIsAFolder() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let proxy = ExclusionCapturingAppProxy()
 
-        let (_, error) = await Item.create(
+        let (item, error) = await Item.create(
             basedOn: bundleTemplate(named: "Vendor.framework", contentType: .framework, remoteInterface: remoteInterface),
             contents: nil,
             domain: NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier("test-domain-bundle"), displayName: "test"),
@@ -1695,9 +1702,105 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
             log: FileProviderLogMock()
         )
 
+        XCTAssertNil(error)
+        XCTAssertEqual(item?.contentType, .folder)
+        XCTAssertEqual(try XCTUnwrap(rootItem.children.first).macAttributes, MacAttributes())
+        XCTAssertTrue(proxy.captured.isEmpty)
+    }
+
+    /// A bundle holding a name the server refuses is excluded as a whole, nothing reaches the server, and the user is told why.
+    func testCreateBundleWithRefusedNameIsExcluded() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let proxy = ExclusionCapturingAppProxy()
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key", withRefusedName: true)
+
+        let (item, error) = await createBundle(bundleTemplate(named: "test.key", remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
+
+        XCTAssertNotNil(item)
         XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
         XCTAssertTrue(rootItem.children.isEmpty)
-        XCTAssertEqual(proxy.captured.map(\.fileName), ["Vendor.framework"])
+        XCTAssertEqual(remoteInterface.uploadOperationCount, 0)
+        XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("Icon\r")))
+    }
+
+    /// Without the server app, the properties are written on their own after the creation.
+    func testCreateBundleOnServerWithoutAppMarksItAfterwards() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.hasMacAttributesApp = false
+        let bundleUrl = try LocalBundleFixture.make(named: "Test.app", withSymbolicLink: true, withExecutable: true)
+
+        let (_, error) = await createBundle(bundleTemplate(named: "Test.app", contentType: .applicationBundle, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        let remoteBundle = try XCTUnwrap(rootItem.children.first)
+        XCTAssertEqual(remoteBundle.macAttributes, MacAttributes(package: true))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Current" }?.macAttributes, MacAttributes(link: "Data"))
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "run.sh" }?.macAttributes, MacAttributes(executable: true))
+    }
+
+    private func create(_ template: MockFileProviderItem, contents: URL? = nil, remoteInterface: RemoteInterface) async -> (Item?, Error?) {
+        await Item.create(basedOn: template, contents: contents, account: Self.account, remoteInterface: remoteInterface, progress: Progress(), dbManager: Self.dbManager, log: FileProviderLogMock())
+    }
+
+    private func linkTemplate(to target: String) -> MockFileProviderItem {
+        MockFileProviderItem(identifier: .init("link-template"), filename: "current", contentType: .symbolicLink, symlinkTargetPath: target)
+    }
+
+    /// A broken link with a name outside ASCII is kept as it is.
+    func testCreateSymbolicLink() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+
+        let (item, error) = await create(linkTemplate(to: "../нема"), remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(item?.contentType, .symbolicLink)
+        XCTAssertEqual(item?.symlinkTargetPath, "../нема")
+        let remote = try XCTUnwrap(rootItem.children.first)
+        XCTAssertEqual(remote.macAttributes, MacAttributes(link: "../нема"))
+        XCTAssertEqual(remote.data, Data("../нема".utf8))
+        XCTAssertEqual(remoteInterface.macAttributeUpdates, 0, "The link goes with the upload.")
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: remote.identifier)?.macAttributes.link, "../нема")
+    }
+
+    func testCreateSymbolicLinkDoesNotReplaceAnotherFile() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let file = MockRemoteItem(identifier: "theirs", name: "current", remotePath: Self.account.davFilesUrl + "/current", data: Data("theirs".utf8), account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        file.parent = rootItem
+        rootItem.children = [file]
+
+        let (item, error) = await create(linkTemplate(to: "a"), remoteInterface: remoteInterface)
+
+        XCTAssertNil(item)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .filenameCollision)
+        XCTAssertEqual(file.data, Data("theirs".utf8))
+        XCTAssertEqual(file.macAttributes, MacAttributes())
+    }
+
+    /// A server which keeps no attributes would give the link back as a text file.
+    func testCreateSymbolicLinkFailsWhenTheServerKeepsNoAttributes() async {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        remoteInterface.hasMacAttributesApp = false
+        remoteInterface.macAttributesError = NKError(statusCode: 403, fallbackDescription: "Forbidden")
+
+        let (item, error) = await create(linkTemplate(to: "a"), remoteInterface: remoteInterface)
+
+        XCTAssertNil(item)
+        XCTAssertNotNil(error)
+    }
+
+    func testCreateExecutableFile() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("#!/bin/sh".utf8).write(to: contents)
+        defer { try? FileManager.default.removeItem(at: contents) }
+
+        let (item, error) = await create(MockFileProviderItem(identifier: .init("template"), filename: "run.sh", contentType: .shellScript, fileSystemFlags: [.userReadable, .userWritable, .userExecutable]), contents: contents, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(item?.fileSystemFlags.contains(.userExecutable), true)
+        let remote = try XCTUnwrap(rootItem.children.first)
+        XCTAssertEqual(remote.macAttributes, MacAttributes(executable: true))
+        XCTAssertEqual(item?.metadata.etag, remote.versionIdentifier)
     }
 
     /// A package which the system hands over with contents but with the type of a plain folder is transferred as one unit, because its name declares a package.
@@ -1717,17 +1820,22 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(proxy.captured.isEmpty)
     }
 
-    /// Such a package with a symbolic link is excluded before anything reaches the server, so no empty folder is left there.
-    func testCreatePackageHandedOverWithFolderTypeAndSymbolicLinkIsExcluded() async throws {
+    /// Contents make a package, even when the system gives it the type of a plain folder.
+    func testCreatePackageHandedOverWithFolderTypeKeepsSymbolicLink() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let proxy = ExclusionCapturingAppProxy()
         let bundleUrl = try LocalBundleFixture.make(named: "Notes.rtfd", withSymbolicLink: true)
 
-        let (_, error) = await createBundle(bundleTemplate(named: "Notes.rtfd", contentType: .folder, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
+        let (item, error) = await createBundle(bundleTemplate(named: "Notes.rtfd", contentType: .folder, remoteInterface: remoteInterface), contents: bundleUrl, remoteInterface: remoteInterface, appProxy: proxy)
 
-        XCTAssertEqual((error as? NSFileProviderError)?.code, .excludedFromSync)
-        XCTAssertTrue(rootItem.children.isEmpty)
-        XCTAssertEqual(proxy.captured.map(\.fileName), ["Notes.rtfd"])
+        XCTAssertNil(error)
+        let remoteBundle = try XCTUnwrap(rootItem.children.first { $0.name == "Notes.rtfd" })
+        XCTAssertEqual(remoteBundle.macAttributes, MacAttributes(package: true))
+        XCTAssertEqual(item?.isBundleOrPackage, true)
+        let link = try XCTUnwrap(remoteBundle.children.first { $0.name == "Current" })
+        XCTAssertEqual(link.macAttributes, MacAttributes(link: "Data"))
+        XCTAssertEqual(link.data, Data("Data".utf8))
+        XCTAssertTrue(proxy.captured.isEmpty)
     }
 
     /// A folder with a package name which the system hands over without contents stays a folder whose items the system synchronizes one by one.

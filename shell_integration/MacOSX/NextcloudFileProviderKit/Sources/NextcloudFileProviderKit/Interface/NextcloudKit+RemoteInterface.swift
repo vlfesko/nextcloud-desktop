@@ -547,14 +547,40 @@ extension NextcloudKit: RemoteInterface {
                 depth: depth.rawValue,
                 showHiddenFiles: showHiddenFiles,
                 includeHiddenFiles: includeHiddenFiles,
-                requestBody: requestBody,
+                requestBody: requestBody ?? MacAttributes.listingBody(for: options, in: nkCommonInstance),
                 account: account.ncKitAccount,
                 options: options,
                 taskHandler: taskHandler
             ) { account, files, data, error in
-                continuation.resume(returning: (account, files ?? [], data, error))
+                var files = files ?? []
+                let attributes = data?.data.map(MacAttributes.listed(in:)) ?? [:]
+
+                for index in files.indices {
+                    files[index].downloadURL = attributes[files[index].ocId] ?? ""
+                }
+
+                continuation.resume(returning: (account, files, data, error))
             }
         }
+    }
+
+    public func setMacAttributes(_ attributes: MacAttributes, remotePath: String, account: Account) async -> NKError {
+        guard let session = nkCommonInstance.nksessions.session(forAccount: account.ncKitAccount),
+              let headers = nkCommonInstance.getStandardHeaders(account: account.ncKitAccount, contentType: "application/xml", accept: "application/xml"),
+              let url = remotePath.encodedToUrl as? URL,
+              var request = try? URLRequest(url: url, method: HTTPMethod(rawValue: "PROPPATCH"), headers: headers)
+        else {
+            return .urlError
+        }
+
+        request.httpBody = MacAttributes.updateBody(json: attributes.json)
+        let response = await session.sessionData.request(request).validate(statusCode: 200 ..< 300).serializingData().response
+
+        if let error = response.error {
+            return NKError(error: error, afResponse: response)
+        }
+
+        return MacAttributes.wasUpdateAccepted(response.data) ? .success : .invalidResponseError
     }
 
     /// - Parameters:

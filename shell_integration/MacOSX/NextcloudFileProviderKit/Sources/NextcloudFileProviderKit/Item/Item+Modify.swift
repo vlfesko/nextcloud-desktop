@@ -1542,6 +1542,15 @@ public extension Item {
         }
 
         if let bundleEntries, let newContents, newParentItemIdentifier != .trashContainer {
+            // The package flag of Finder was set on a folder the server still knows as one with items.
+            if modifiedItem.metadata.macAttributes.package != true {
+                guard let marked = await modifiedItem.markedAsPackage(dbManager: dbManager) else {
+                    return (nil, NSFileProviderError(.serverUnreachable))
+                }
+
+                modifiedItem = marked
+            }
+
             return await modifiedItem.modifyBundleContents(
                 bundleEntries,
                 from: newContents,
@@ -1568,6 +1577,14 @@ public extension Item {
             return (modifiedItem, nil)
         }
 
+        if modifiedItem.contentType == .symbolicLink {
+            guard changedFields.contains(.contents), let target = itemTarget.symlinkTargetPath ?? nil else {
+                return (modifiedItem, nil)
+            }
+
+            return await modifiedItem.modifySymbolicLink(to: target, remotePath: newServerUrlFileName, modificationDate: itemTarget.contentModificationDate ?? nil, dbManager: dbManager)
+        }
+
         if changedFields.contains(.contents) {
             logger.debug("Item content modified.", [.item: modifiedItem])
 
@@ -1592,6 +1609,10 @@ public extension Item {
             }
 
             modifiedItem = contentModifiedItem
+        }
+
+        if changedFields.contains(.fileSystemFlags), let flags = itemTarget.fileSystemFlags {
+            modifiedItem = await modifiedItem.settingExecutable(flags.contains(.userExecutable), dbManager: dbManager)
         }
 
         logger.debug("All modifications processed.", [.item: modifiedItem])

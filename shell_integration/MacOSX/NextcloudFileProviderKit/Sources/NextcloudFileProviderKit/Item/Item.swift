@@ -163,23 +163,32 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         Self.contentType(for: metadata)
     }
 
-    /// The type a folder's name declares: a package type for `Project.xcodeproj`, a dynamic type conforming to `.directory` for an unknown extension, and `.folder` for a name without an extension.
-    static func directoryContentType(named filename: String) -> UTType {
-        let filenameComponents = filename.components(separatedBy: ".")
-
-        if filenameComponents.count > 1, let ext = filenameComponents.last {
-            return UTType(filenameExtension: ext, conformingTo: .directory) ?? .folder
+    /// The type of a package, `.package` when its name declares none, or declares a plain folder.
+    static func packageContentType(named filename: String) -> UTType {
+        guard let type = UTType(filenameExtension: filename.fileExtension, conformingTo: .directory), type.conforms(to: .package) || type.conforms(to: .bundle) else {
+            return .package
         }
 
-        return .folder
+        return type
     }
 
+    ///
+    /// The type the system knows an item by.
+    ///
+    /// A folder is a package only when the system handed it over as one, which its attributes keep. The name does not tell: the system takes a new `.sparsebundle` or `.app` for a folder with items unless the package flag of Finder is set on it, as on everything which was in a cloud folder before. An answer of the other type makes the system create the item again without end.
+    ///
     static func contentType(for metadata: any ItemMetadata) -> UTType {
         let filename = Self.filename(for: metadata)
-        if metadata.ocId == NSFileProviderItemIdentifier.rootContainer.rawValue || (metadata.contentType.isEmpty && metadata.directory) {
+        if metadata.ocId == NSFileProviderItemIdentifier.rootContainer.rawValue {
+            return .folder
+        } else if metadata.directory, metadata.macAttributes.package == true {
+            return packageContentType(named: filename)
+        } else if metadata.contentType.isEmpty, metadata.directory {
             return .folder
         } else if metadata.contentType == "httpd/unix-directory", metadata.directory {
-            return directoryContentType(named: filename)
+            return .folder
+        } else if metadata.macAttributes.link != nil {
+            return .symbolicLink
         } else if !metadata.contentType.isEmpty, let type = UTType(metadata.contentType) {
             return type
         }
@@ -187,6 +196,10 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         let filenameExtension = filename.components(separatedBy: ".").last ?? ""
 
         return UTType(filenameExtension: filenameExtension) ?? .content
+    }
+
+    public var symlinkTargetPath: String? {
+        metadata.macAttributes.link
     }
 
     public var documentSize: NSNumber? {
@@ -303,15 +316,17 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
            !lockStateAllowsModifications,
            metadata.lockOwnerType != NKLockType.user.rawValue || metadata.lockOwner != account.username
         {
-            return [
-                .userReadable
-            ]
+            return executableFlag.union(.userReadable)
         }
 
-        return [
+        return executableFlag.union([
             .userReadable,
             .userWritable
-        ]
+        ])
+    }
+
+    private var executableFlag: NSFileProviderFileSystemFlags {
+        metadata.macAttributes.executable == true ? .userExecutable : []
     }
 
     public var userInfo: [AnyHashable: Any]? {

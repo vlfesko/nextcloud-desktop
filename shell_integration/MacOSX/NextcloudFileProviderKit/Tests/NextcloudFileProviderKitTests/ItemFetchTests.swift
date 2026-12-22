@@ -57,6 +57,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             userId: Self.account.id,
             serverUrl: Self.account.serverUrl
         )
+        remoteItem.macAttributes.package = directorySuffix.isEmpty ? nil : true
         rootItem.children.append(remoteItem)
         remoteItem.parent = rootItem
         if directory {
@@ -1231,6 +1232,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         let (item, remoteInterface, directory) = makeFetchItem(directory: true)
         let packageDirectory = makeDirectoryChild(of: directory)
         packageDirectory.name += ".app"
+        packageDirectory.macAttributes.package = true
         packageDirectory.remotePath += ".app"
         let packageMember = packageDirectory.children[0]
         packageMember.remotePath = packageDirectory.remotePath + "/" + packageMember.name
@@ -1537,6 +1539,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
     func testReappearingExcludedPackageDownloadsAllMembers() async throws {
         let (_, remoteInterface, directory) = makeFetchItem(directory: true)
         directory.name += ".app"
+        directory.macAttributes.package = true
         directory.remotePath += ".app"
         for child in directory.children {
             child.remotePath = directory.remotePath + "/" + child.name
@@ -1557,7 +1560,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
         let (modified, modificationError) = try await package.modify(
             itemTarget: package,
             changedFields: [.contents],
-            contents: LocalBundleFixture.make(named: directory.name, withSymbolicLink: true),
+            contents: LocalBundleFixture.make(named: directory.name, withRefusedName: true),
             dbManager: Self.dbManager
         )
         XCTAssertNotNil(modified)
@@ -1650,6 +1653,7 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
             defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
 
             directory.name = startsAsPackage ? directory.identifier : directory.identifier + ".app"
+            directory.macAttributes.package = startsAsPackage ? nil : true
             directory.remotePath = Self.account.davFilesUrl + "/" + directory.name
             for child in directory.children {
                 child.remotePath = directory.remotePath + "/" + child.name
@@ -1681,6 +1685,24 @@ final class ItemFetchTests: NextcloudFileProviderKitTestCase {
                 XCTAssertEqual(try Data(contentsOf: destination), child.data)
             }
         }
+    }
+
+    /// Links and the right to execute inside a package are on disk after its download.
+    func testPackageFetchRestoresLinksAndExecutables() async throws {
+        let (item, remoteInterface, directory) = makeFetchItem(directory: true, directorySuffix: ".app")
+        directory.children[0].macAttributes.link = "second.txt"
+        directory.children[1].macAttributes.executable = true
+        defer { removeDownloadedDirectory(remoteInterface: remoteInterface) }
+
+        let (url, _, error) = await item.fetchContents(dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        let localPath = try XCTUnwrap(url)
+        defer { try? FileManager.default.removeItem(at: localPath) }
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: localPath.appendingPathComponent("first.txt").path), "second.txt")
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: localPath.appendingPathComponent("second.txt").path))
+        XCTAssertFalse(FileManager.default.isExecutableFile(atPath: localPath.appendingPathComponent("third.txt").path))
+        XCTAssertEqual(remoteInterface.downloadOperationCount, 2)
     }
 
     func testPackageRenameDuringFetchKeepsDeletedMemberDeleted() async throws {
