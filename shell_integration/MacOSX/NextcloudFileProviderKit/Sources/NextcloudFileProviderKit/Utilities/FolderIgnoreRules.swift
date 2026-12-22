@@ -27,17 +27,18 @@ public actor FolderIgnoreRules {
     }
 
     private enum LocalFile {
-        case text(String)
+        case text(String, size: Int64, modified: Date)
         case absent
-        /// Its contents are on the server only, and reading it here would make the system fetch it through this extension.
+        /// Its contents are on the server only.
         case notDownloaded
+        case unreadable
     }
 
     /// A larger file is no list of rules.
     private static let maximumBytes = 1024 * 1024
 
-    /// How long the rules of a folder are trusted while many items arrive at once.
-    private static let lifetime: TimeInterval = 3
+    /// Parsed rule files which are remembered, by their text.
+    private static let rememberedTexts = 64
 
     private let account: Account
     private let remoteInterface: RemoteInterface
@@ -45,7 +46,8 @@ public actor FolderIgnoreRules {
     private let localRoot: @Sendable () async -> URL?
     private let logger: FileProviderLogger
     private let log: any FileProviderLogging
-    private var known: [String: (expires: Date, rules: Rules)] = [:]
+    private var parsedGit: [String: GitIgnoreRules] = [:]
+    private var parsedLists: [String: IgnoredFilesMatcher] = [:]
     private var fetched: [String: (etag: String, text: String)] = [:]
 
     /// - Parameter localRoot: The folder on this Mac which shows the account's files, if it can be read.
@@ -58,9 +60,10 @@ public actor FolderIgnoreRules {
         logger = FileProviderLogger(category: "FolderIgnoreRules", log: log)
     }
 
-    /// The rules changed somewhere.
+    /// The rules changed somewhere. Every answer reads the rule files anew, so only what was parsed is dropped.
     public func forget() {
-        known = [:]
+        parsedGit = [:]
+        parsedLists = [:]
     }
 
     ///
@@ -105,45 +108,70 @@ public actor FolderIgnoreRules {
         return GitIgnoreRules.isIgnored(relativePath, isDirectory: isDirectory, by: gitRules)
     }
 
+    /// Read anew for every item: a rule file copied in a moment ago must count at once.
     private func rules(ofFolder folder: String, localRoot: URL?) async throws -> Rules {
-        if let entry = known[folder], entry.expires > Date() {
-            return entry.rules
-        }
-
         var rules = Rules()
 
         if let text = try await text(of: Self.gitFormatName, inFolder: folder, localRoot: localRoot) {
-            let parsed = GitIgnoreRules(text: text)
+            let parsed = parsedGit[text] ?? GitIgnoreRules(text: text)
+            remember { parsedGit[text] = parsed }
             rules.git = parsed.isEmpty ? nil : parsed
         }
 
         if let text = try await text(of: Self.listFormatName, inFolder: folder, localRoot: localRoot) {
-            rules.list = IgnoredFilesMatcher(ignoreList: text.components(separatedBy: .newlines), log: log)
+            // The list format has no way to say "folders only": such a pattern counts for the name.
+            let patterns = text.components(separatedBy: .newlines).map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+            let parsed = parsedLists[text] ?? IgnoredFilesMatcher(ignoreList: patterns, log: log)
+            remember { parsedLists[text] = parsed }
+            rules.list = parsed
         }
-
-        known[folder] = (Date().addingTimeInterval(Self.lifetime), rules)
 
         return rules
     }
 
-    /// The text of a rule file, from this Mac when it is here, as a file copied in a moment ago is, otherwise from the server.
+    private func remember(_ store: () -> Void) {
+        if parsedGit.count + parsedLists.count >= Self.rememberedTexts {
+            forget()
+        }
+
+        store()
+    }
+
+    ///
+    /// The text of a rule file.
+    ///
+    /// The file on this Mac counts when it is new here or was changed here since the server's version; otherwise the server's version does, which may not have reached this disk yet.
+    ///
     private func text(of name: String, inFolder folder: String, localRoot: URL?) async throws -> String? {
         let relativePath = folder.isEmpty ? name : folder + "/" + name
+        let remotePath = account.davFilesUrl + "/" + relativePath
+        let local = localRoot.map { Self.localFile(at: $0.appendingPathComponent(relativePath)) } ?? .unreadable
 
-        if let localRoot {
-            switch Self.localFile(at: localRoot.appendingPathComponent(relativePath)) {
-                case let .text(text):
-                    return text
-                case .absent:
-                    return nil
-                case .notDownloaded:
-                    break
+        if case .absent = local {
+            return nil
+        }
+
+        let row = dbManager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: remotePath).flatMap { $0.deleted || $0.directory || $0.etag.isEmpty ? nil : $0 }
+
+        if case let .text(text, size, modified) = local {
+            guard let row, modified <= row.date.addingTimeInterval(Self.sameMoment) else {
+                return text
+            }
+
+            if size == row.size, abs(modified.timeIntervalSince(row.date)) <= Self.sameMoment {
+                return text
             }
         }
 
-        let remotePath = account.davFilesUrl + "/" + relativePath
+        guard let row else {
+            if case .unreadable = local, localRoot != nil {
+                logger.error("Could not read an ignore file on this Mac, and the server has none at its place.", [.url: remotePath])
+            }
 
-        guard let row = dbManager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: remotePath), !row.deleted, !row.directory, !row.etag.isEmpty, row.size <= Self.maximumBytes else {
+            return nil
+        }
+
+        guard row.size <= Self.maximumBytes else {
             return nil
         }
 
@@ -179,10 +207,38 @@ public actor FolderIgnoreRules {
         return text
     }
 
+    /// Dates of a file here and on the server which are this close are the same version.
+    private static let sameMoment: TimeInterval = 1
+
+    ///
+    /// Reads a rule file on this Mac without ever asking the system to fetch it.
+    ///
+    /// A fetch would come back to this extension while it is busy with the item it asks the rules for. The file is checked and read through one descriptor, so it cannot change in between, and a symbolic link in its place is not followed.
+    ///
     private static func localFile(at url: URL) -> LocalFile {
+        let previousPolicy = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+        setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
+        defer { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, previousPolicy) }
+
+        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+
+        guard descriptor >= 0 else {
+            switch errno {
+                case ENOENT, ENOTDIR, ELOOP: return .absent
+                case EDEADLK: return .notDownloaded
+                default: return .unreadable
+            }
+        }
+
+        defer { close(descriptor) }
+
         var info = stat()
 
-        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= maximumBytes else {
+        guard fstat(descriptor, &info) == 0 else {
+            return .unreadable
+        }
+
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_size <= maximumBytes else {
             return .absent
         }
 
@@ -190,10 +246,15 @@ public actor FolderIgnoreRules {
             return .notDownloaded
         }
 
-        guard let data = try? Data(contentsOf: url) else {
-            return .absent
+        var data = Data(count: Int(info.st_size))
+        let count = data.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
+
+        guard count == Int(info.st_size) else {
+            return count < 0 && errno == EDEADLK ? .notDownloaded : .unreadable
         }
 
-        return .text(String(decoding: data, as: UTF8.self))
+        let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1_000_000_000)
+
+        return .text(String(decoding: data, as: UTF8.self), size: Int64(info.st_size), modified: modified)
     }
 }

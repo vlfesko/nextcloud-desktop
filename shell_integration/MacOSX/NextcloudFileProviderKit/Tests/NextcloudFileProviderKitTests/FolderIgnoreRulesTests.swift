@@ -60,8 +60,75 @@ final class FolderIgnoreRulesTests: NextcloudFileProviderKitTestCase {
         }
     }
 
+    /// The answer "no rules here" must not be remembered: the rule file can arrive a moment later.
+    func testARuleFileCountsFromTheMomentItIsThere() async throws {
+        let rules = rules(MockRemoteInterface(account: Self.account, rootItem: rootItem))
+        let before = try await rules.isIgnored(relativePath: "project/node_modules", isDirectory: true)
+        try write("node_modules\n", to: "project/.mcignore")
+        let after = try await rules.isIgnored(relativePath: "project/node_modules", isDirectory: true)
+        try FileManager.default.removeItem(at: localRoot.appendingPathComponent("project/.mcignore"))
+        let removed = try await rules.isIgnored(relativePath: "project/node_modules", isDirectory: true)
+
+        XCTAssertEqual([before, after, removed], [false, true, false])
+    }
+
+    /// The copy on disk can be older than the server's version, newer, or the same.
+    func testTheNewerOfDiskAndServerCounts() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let file = addRemoteRuleFile("server/\n")
+        let rules = rules(remoteInterface)
+        let localUrl = localRoot.appendingPathComponent("project/.mcignore")
+        func answers() async throws -> [Bool] {
+            var result: [Bool] = []
+            for name in ["server", "disk"] {
+                try await result.append(rules.isIgnored(relativePath: "project/\(name)", isDirectory: true))
+            }
+            return result
+        }
+
+        // Older on disk: another Mac changed the rules and the new version is not here yet.
+        try write("disk/\n", to: "project/.mcignore")
+        try FileManager.default.setAttributes([.modificationDate: file.modificationDate.addingTimeInterval(-600)], ofItemAtPath: localUrl.path)
+        let older = try await answers()
+        XCTAssertEqual(older, [true, false])
+        XCTAssertEqual(remoteInterface.downloadOperationCount, 1)
+
+        // Newer on disk: changed here, not uploaded yet.
+        try FileManager.default.setAttributes([.modificationDate: file.modificationDate.addingTimeInterval(600)], ofItemAtPath: localUrl.path)
+        let newer = try await answers()
+        XCTAssertEqual(newer, [false, true])
+
+        // An unreadable file on disk must not count as "no rules": the server's version decides.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: localUrl.path)
+        let unreadable = try await answers()
+        XCTAssertEqual(unreadable, [true, false])
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: localUrl.path)
+    }
+
+    /// The server took the file, the answer was lost, and a rule was added since: the retry finishes the upload.
+    func testAnInterruptedUploadIsFinishedDespiteANewRule() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        _ = addRemoteRuleFile("*.bin\n")
+        let rules = rules(remoteInterface, local: false)
+        let contents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("data".utf8).write(to: contents)
+        defer { try? FileManager.default.removeItem(at: contents) }
+        func create(_ identifier: String) async -> Error? {
+            let template = MockFileProviderItem(identifier: .init(identifier), filename: "\(identifier).bin")
+            template.parent = .init("project-id")
+            return await Item.create(basedOn: template, contents: contents, account: Self.account, remoteInterface: remoteInterface, folderRules: rules, progress: Progress(), dbManager: dbManager, log: FileProviderLogMock()).1
+        }
+        XCTAssertTrue(dbManager.recordPendingCreateUpload(PendingCreateUploadRecord(account: Self.account.ncKitAccount, itemIdentifier: "interrupted", remotePath: Self.account.davFilesUrl + "/project/interrupted.bin", checksum: "")))
+
+        let interrupted = await create("interrupted")
+        let fresh = await create("fresh")
+
+        XCTAssertNotEqual((interrupted as? NSFileProviderError)?.code, .excludedFromSync)
+        XCTAssertEqual((fresh as? NSFileProviderError)?.code, .excludedFromSync)
+    }
+
     func testTheListFormatIsReadToo() async throws {
-        try write("*.tmp\nbuild\n", to: "project/.sync-exclude.lst")
+        try write("*.tmp\nbuild/\n", to: "project/.sync-exclude.lst")
         let rules = rules(MockRemoteInterface(account: Self.account, rootItem: rootItem))
 
         for (path, expected) in [("project/a.tmp", true), ("project/app/build/out.o", true), ("project/app/main.c", false), ("other/a.tmp", false)] {

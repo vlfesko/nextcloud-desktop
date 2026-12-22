@@ -83,5 +83,9 @@ struct GitIgnoreRulesTests {
     @Test func brokenPatternsIgnoreNothing() {
         #expect(GitIgnoreRules(text: "\\\n!\n/\n#x").isEmpty)
         #expect(ignored("a[b", "a[b"))
+        for pattern in ["a[", "[", "[]", "[!", "a[]b", "**", "/**/"] {
+            _ = ignored("a[", pattern)
+        }
+        #expect(ignored("a[", "a["), "An open bracket without its end is a plain character.")
     }
 }

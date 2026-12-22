@@ -412,7 +412,8 @@ public extension Item {
         let relativePath = parentItemRelativePath + "/" + itemTemplate.filename
         var isOnIgnoreList = ignoredFiles?.isExcluded(relativePath) ?? false
 
-        if !isOnIgnoreList, let folderRules {
+        // An upload of this item which was interrupted is finished first: the server may hold the file already.
+        if !isOnIgnoreList, let folderRules, dbManager.pendingCreateUpload(itemIdentifier: tempId) == nil {
             do {
                 isOnIgnoreList = try await folderRules.isIgnored(relativePath: relativePath, isDirectory: itemTemplateIsFolder)
             } catch {

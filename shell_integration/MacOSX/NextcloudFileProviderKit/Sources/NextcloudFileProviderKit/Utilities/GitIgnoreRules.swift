@@ -170,7 +170,7 @@ struct GitIgnoreRules: Sendable {
                     body += "[^/]"
                     index += 1
                 case "[":
-                    guard let end = pattern[(index + 2)...].firstIndex(of: "]"), index + 2 < pattern.count else {
+                    guard index + 2 < pattern.count, let end = pattern[(index + 2)...].firstIndex(of: "]") else {
                         body += escaped(character)
                         index += 1
                         continue
