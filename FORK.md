@@ -13,6 +13,18 @@ attributes. Branch `packages`, based on `6daadba8e0` of upstream `master`.
 Not kept: hard links (macOS hands over each name as a file of its own, so the contents are safe), owner, group and
 access control lists. Tags are seen by everyone the file is shared with.
 
+## Ignore files
+
+A file named `.mcignore` in any folder keeps new items below that folder on the Mac. Its format is that of `.gitignore`: comments,
+`!` to take a path back, a trailing `/` for folders only, `*`, `?`, `[a-z]`, `**`; letter case does not matter. The file is
+synchronized like any other, so its rules reach every Mac, and it never applies to itself. `.sync-exclude.lst` in a folder is
+read too, in the format of the client's own list.
+
+Only new items are asked about. What the server holds already stays there and keeps synchronizing, as a tracked file does in
+git; nothing is ever deleted from the server because of a rule. When rules exist and cannot be read, new items below them wait.
+An ignored item shows a struck-through cloud in Finder. After a rule file changes, here or on another Mac, the system offers the
+kept items again.
+
 ## Parts
 
 - **Client**: `shell_integration/MacOSX/NextcloudFileProviderKit`, mostly `MacAttributes.swift`,
