@@ -25,6 +25,13 @@ git; nothing is ever deleted from the server because of a rule. When rules exist
 An ignored item shows a struck-through cloud in Finder. After a rule file changes, here or on another Mac, the system offers the
 kept items again.
 
+## Keeping one item on this Mac only
+
+Finder's own menu entry for excluding an item from sync is switched on (the official client keeps it off). Chosen on
+a file or a folder, it makes macOS download the item with everything in it, then the item is deleted on the server
+(to the server's trash) and stays on this Mac with the struck-through cloud. Other devices lose it. It is offered only
+where the server lets the item be deleted. An ignore file is the other tool: it works by name and deletes nothing.
+
 ## Parts
 
 - **Client**: `shell_integration/MacOSX/NextcloudFileProviderKit`, mostly `MacAttributes.swift`,

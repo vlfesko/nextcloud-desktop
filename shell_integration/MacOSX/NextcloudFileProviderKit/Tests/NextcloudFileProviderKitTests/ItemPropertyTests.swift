@@ -1323,7 +1323,8 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
             .allowsTrashing,
             .allowsWriting,
             .allowsRenaming,
-            .allowsReparenting
+            .allowsReparenting,
+            .allowsExcludingFromSync
         ]
 
         XCTAssertEqual(item.capabilities, expected)
@@ -1352,7 +1353,8 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
             .allowsTrashing,
             .allowsRenaming,
             .allowsReparenting,
-            .allowsAddingSubItems
+            .allowsAddingSubItems,
+            .allowsExcludingFromSync
         ]
 
         XCTAssertEqual(item.capabilities, expected)
@@ -1379,30 +1381,27 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(item.capabilities, expected)
     }
 
-    func testDoesNotVendExcludingFromSync() {
-        var metadata = SendableItemMetadata(
-            ocId: "macos-exclusion", fileName: "file.txt", account: Self.account
-        )
-        metadata.permissions = ""
-        let item = Item(
-            metadata: metadata,
-            parentItemIdentifier: .rootContainer,
-            account: Self.account,
-            remoteInterface: MockRemoteInterface(account: Self.account),
-            dbManager: Self.dbManager,
-            displayFileActions: false,
-            remoteSupportsTrash: true,
-            log: FileProviderLogMock()
-        )
+    func testExcludingFromSyncIsOfferedOnlyWhereTheServerLetsDelete() {
+        func capabilities(permissions: String, fileName: String = "file.txt") -> NSFileProviderItemCapabilities {
+            var metadata = SendableItemMetadata(ocId: "macos-exclusion", fileName: fileName, account: Self.account)
+            metadata.permissions = permissions
+            return Item(
+                metadata: metadata,
+                parentItemIdentifier: .rootContainer,
+                account: Self.account,
+                remoteInterface: MockRemoteInterface(account: Self.account),
+                dbManager: Self.dbManager,
+                displayFileActions: false,
+                remoteSupportsTrash: true,
+                log: FileProviderLogMock()
+            ).capabilities
+        }
 
-        // We deliberately do NOT vend `.allowsExcludingFromSync`. Finder's "Do not
-        // synchronize" arrives as an ordinary `deleteItem` that cannot be distinguished
-        // from a genuine delete, so honouring it would delete the item on the server and
-        // lose data. This guard keeps the capability from being silently re-added.
-        XCTAssertFalse(
-            item.capabilities.contains(.allowsExcludingFromSync),
-            "Item must not vend .allowsExcludingFromSync; see Item.capabilities for the rationale."
-        )
+        // Finder's "Do not synchronize" ends in a deletion on the server, so it is offered only where that can be done.
+        XCTAssertTrue(capabilities(permissions: "RGDNVW").contains(.allowsExcludingFromSync))
+        XCTAssertFalse(capabilities(permissions: "RGNVW").contains(.allowsExcludingFromSync))
+        XCTAssertFalse(capabilities(permissions: "").contains(.allowsExcludingFromSync))
+        XCTAssertFalse(capabilities(permissions: "RGDNVW", fileName: ".~lock.file.docx#").contains(.allowsExcludingFromSync))
     }
 
     func testItemShared() {

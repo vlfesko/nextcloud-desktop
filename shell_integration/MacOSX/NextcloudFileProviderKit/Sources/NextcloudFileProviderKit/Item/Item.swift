@@ -79,17 +79,13 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             }
         }
 
-        // Intentionally NOT vending `.allowsExcludingFromSync`: Finder's "Do not
-        // synchronize" is delivered to the extension as an ordinary `deleteItem` call
-        // (the system force-downloads the item, then deletes it), and the framework gives
-        // no way to distinguish that from a genuine delete — `NSFileProviderDeleteItemOptions`
-        // has only `.recursive`, and `NSFileProviderRequest`'s actor flags are documented
-        // as invalid for the sync-up methods (createItem/modifyItem/deleteItem). As a
-        // result `Item.delete` would issue a real server-side DELETE and the file would
-        // disappear from the server and other devices. Do not re-add without a safe,
-        // provider-driven exclusion path (custom action → requestModificationOfFields →
-        // modifyItem returns `.excludedFromSync` → deleteItem recognizes the excluded item
-        // and skips the remote delete).
+        // Finder's "Do not synchronize" (fork): the system first downloads the item with everything in it,
+        // then calls `deleteItem`, which deletes it on the server as any deletion does. The item stays on this
+        // Mac only, which is what the choice means here. Upstream does not offer it for that very reason. It is
+        // offered only where the server lets the item be deleted, so that the choice cannot fail half way.
+        if allowsModifications, permissions.contains("D"), !metadata.isPendingConflictCopy, !isLockFileName(filename) {
+            capabilities.insert(.allowsExcludingFromSync)
+        }
 
         return capabilities
     }
