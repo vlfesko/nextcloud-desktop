@@ -37,3 +37,29 @@ If it waits at `core/cacert`, the KDE mirror is down: put `cacert-2025-09-09.zip
 
 Copy `server-app/mac_attributes` to `custom_apps/` of the server, owned by the web server's user, then
 `php occ app:enable mac_attributes`. `php occ app:remove mac_attributes` takes it away again.
+
+## Beside the official client, and back
+
+The two clients have identities of their own, so each keeps its own folder in `~/Library/CloudStorage`:
+`Nextcloud-<server>-<name>` and `NextcloudDev-<server>-<name>`. Never point one at the other's folder. What they share
+is the server, so what one does wrong there reaches the other.
+
+Moving to the fork:
+
+1. Install the server app.
+2. Make sure that the official client has nothing left to upload, and compare its folder with the server.
+3. Install the fork and sign in. Its folder fills from the server; nothing is copied by hand.
+4. Sign the official client out, on every Mac.
+
+If the official client has to stay signed in for a while, let it only read. It shows a link as a small text file with
+the target in it. A package must not be opened or changed through it.
+
+Moving back, once an official release synchronizes packages:
+
+1. The server needs no conversion. Files are ordinary files, packages ordinary folders, and links small text files.
+2. Test the release with a copy of one package on another account first.
+3. Install it, sign in, and let its own folder fill from the server. Sign the fork out afterwards.
+4. Links and rights to execute stay in the server app's table until the official client can keep them. A folder which
+   depends on them (a git working copy, an `.app`) is packed into an archive before the move.
+5. Leave the server app installed until nobody needs the attributes: it costs nothing and does not change what the
+   official client sees.
