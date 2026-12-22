@@ -88,36 +88,50 @@ public actor FolderIgnoreRules {
         }
 
         // Without access to the folder itself no file in it tells anything, and the server's versions decide.
-        if let unreadableRoot = root, !FileManager.default.isReadableFile(atPath: unreadableRoot.path) {
+        if let unreadableRoot = root, access(unreadableRoot.path, X_OK) != 0 {
             logger.error("Could not read the folder of the account on this Mac. Ignore files are taken from the server only.", [.url: unreadableRoot.path])
             root = nil
         }
 
-        // One read for all folders above the item.
-        guard let rows = dbManager.itemMetadatas(named: [Self.gitFormatName, Self.listFormatName]) else {
-            throw NSFileProviderError(.cannotSynchronize)
-        }
+        // A listing can bring another rule file while the rules of one folder are fetched, so the answer is taken again after a fetch.
+        for _ in 0 ..< Self.passes {
+            let fetchedBefore = fetches
 
-        var gitRules: [(folder: String, rules: GitIgnoreRules)] = []
-
-        for depth in 0 ..< components.count {
-            let folder = components.prefix(depth).joined(separator: "/")
-            let rules = try await rules(ofFolder: folder, localRoot: root, rows: rows)
-
-            if let git = rules.git {
-                gitRules.append((folder, git))
+            // One read for all folders above the item.
+            guard let rows = dbManager.itemMetadatas(named: [Self.gitFormatName, Self.listFormatName]) else {
+                throw NSFileProviderError(.cannotSynchronize)
             }
 
-            // The list format knows no folders of its own: every part of the path below the list's folder is asked about.
-            if let list = rules.list {
-                for count in (depth + 1) ... components.count where list.isExcluded(components[depth ..< count].joined(separator: "/")) {
-                    return true
+            var gitRules: [(folder: String, rules: GitIgnoreRules)] = []
+            var isOnList = false
+
+            for depth in 0 ..< components.count {
+                let folder = components.prefix(depth).joined(separator: "/")
+                let rules = try await rules(ofFolder: folder, localRoot: root, rows: rows)
+
+                if let git = rules.git {
+                    gitRules.append((folder, git))
+                }
+
+                // The list format knows no folders of its own: every part of the path below the list's folder is asked about.
+                if let list = rules.list, ((depth + 1) ... components.count).contains(where: { list.isExcluded(components[depth ..< $0].joined(separator: "/")) }) {
+                    isOnList = true
                 }
             }
+
+            if fetches == fetchedBefore {
+                return isOnList || GitIgnoreRules.isIgnored(relativePath, isDirectory: isDirectory, by: gitRules)
+            }
         }
 
-        return GitIgnoreRules.isIgnored(relativePath, isDirectory: isDirectory, by: gitRules)
+        throw NSFileProviderError(.cannotSynchronize)
     }
+
+    /// How often an answer is taken again because rules were fetched meanwhile.
+    private static let passes = 4
+
+    /// The fetches from the server so far.
+    private var fetches = 0
 
     /// Read anew for every item: a rule file copied in a moment ago must count at once.
     private func rules(ofFolder folder: String, localRoot: URL?, rows: [String: SendableItemMetadata]) async throws -> Rules {
@@ -212,6 +226,7 @@ public actor FolderIgnoreRules {
 
         let text = String(decoding: data, as: UTF8.self)
         fetched[row.ocId] = (row.etag, text)
+        fetches += 1
 
         return text
     }
@@ -228,6 +243,13 @@ public actor FolderIgnoreRules {
         let previousPolicy = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
         setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
         defer { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, previousPolicy) }
+
+        var entry = stat()
+
+        // A folder or a link of that name is no rule file, whatever its permissions.
+        if lstat(url.path, &entry) == 0, entry.st_mode & S_IFMT != S_IFREG {
+            return .absent
+        }
 
         let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
 

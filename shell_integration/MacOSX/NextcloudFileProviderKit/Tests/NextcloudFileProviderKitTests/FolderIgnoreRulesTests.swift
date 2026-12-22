@@ -127,6 +127,18 @@ final class FolderIgnoreRulesTests: NextcloudFileProviderKitTestCase {
         } catch {}
     }
 
+    /// A folder which happens to be named like a rule file must not hold anything back.
+    func testAFolderNamedLikeARuleFileIsNoRuleFile() async throws {
+        let url = localRoot.appendingPathComponent("project/.mcignore")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+        let rules = rules(MockRemoteInterface(account: Self.account, rootItem: rootItem))
+
+        let ignored = try await rules.isIgnored(relativePath: "project/node_modules", isDirectory: true)
+        XCTAssertFalse(ignored)
+    }
+
     /// The listing told of a new rule file before the system put it on this disk.
     func testARuleFileKnownFromTheServerCountsBeforeItIsOnDisk() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)

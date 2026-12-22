@@ -415,7 +415,8 @@ public extension Item {
         // An upload of this item which was interrupted is finished first when the server holds the file already.
         var reachedServer = false
 
-        if !isOnIgnoreList, folderRules != nil, let pending = dbManager.pendingCreateUpload(itemIdentifier: tempId) {
+        // Only at the place the item is created at now: it can have been moved since.
+        if !isOnIgnoreList, folderRules != nil, let pending = dbManager.pendingCreateUpload(itemIdentifier: tempId), pending.remotePath == parentItemRemotePath + "/" + itemTemplate.filename {
             let (_, _, _, readError) = await remoteInterface.enumerate(remotePath: pending.remotePath, depth: .target, showHiddenFiles: true, includeHiddenFiles: [], requestBody: nil, account: account, options: .init(), taskHandler: { _ in })
 
             guard readError == .success || readError.isNotFoundError else {
