@@ -18,7 +18,7 @@ extension Item {
     ///
     /// Lists the contents of the local bundle at `url`, each folder before its contents, together with the first entry whose name the server refuses.
     ///
-    /// Such a name would leave the bundle half transferred.
+    /// Such a name would leave the bundle half transferred. Hard links cannot be kept: the system hands over a copy in which each name is a file of its own.
     ///
     static func bundleEntries(at url: URL, account: Account, remoteInterface: RemoteInterface) async throws -> (entries: [BundleEntry], unsupportedEntry: String?) {
         let fileManager = FileManager.default
@@ -52,8 +52,9 @@ extension Item {
                 let target = try fileManager.destinationOfSymbolicLink(atPath: entryUrl.path)
                 attributesToKeep.link = target
                 size = Int64(target.utf8.count)
-            } else if type == .typeRegular, let permissions = attributes[.posixPermissions] as? NSNumber, permissions.uint16Value & S_IXUSR != 0 {
-                attributesToKeep.executable = true
+            } else if type == .typeRegular {
+                attributesToKeep.executable = (attributes[.posixPermissions] as? NSNumber).map { $0.uint16Value & S_IXUSR != 0 } == true ? true : nil
+                attributesToKeep.xattrs = LocalAttributes.syncable(at: entryUrl)
             }
 
             entries.append((

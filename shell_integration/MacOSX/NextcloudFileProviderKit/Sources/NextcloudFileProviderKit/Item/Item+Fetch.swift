@@ -95,8 +95,6 @@ public extension Item {
         return error
     }
 
-    private static let executablePermissions = 0o755
-
     /// Download the folder at `directoryRemotePath` and its descendants.
     /// `requestedFolderIsPackage` classifies that folder using the database row read by `beginDownload`.
     /// Inside packages, stage listed children whose rows are marked `deleted` for folder completion.
@@ -255,9 +253,7 @@ public extension Item {
                     {
                         downloadedMetadatas[metadata.ocId]?.contentType = UTType.aliasFile.identifier
                     }
-                    if metadata.macAttributes.executable == true {
-                        try FileManager.default.setAttributes([.posixPermissions: Self.executablePermissions], ofItemAtPath: childLocalPath)
-                    }
+                    try LocalAttributes.apply(metadata.macAttributes, at: URL(fileURLWithPath: childLocalPath))
                     downloadedFileOcIds.append(metadata.ocId)
                 }
 

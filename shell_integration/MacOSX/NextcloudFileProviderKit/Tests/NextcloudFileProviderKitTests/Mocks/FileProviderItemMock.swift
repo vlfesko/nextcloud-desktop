@@ -11,6 +11,9 @@ final class MockFileProviderItem: NSObject, NSFileProviderItemProtocol {
     var contentType: UTType
     var fileSystemFlags: NSFileProviderFileSystemFlags
     var symlinkTargetPath: String?
+    var extendedAttributes: [String: Data] = [:]
+    var tagData: Data?
+    var typeAndCreator = NSFileProviderTypeAndCreator(type: 0, creator: 0)
 
     init(identifier: NSFileProviderItemIdentifier, filename: String, isUploaded: Bool = false, contentType: UTType = .data, fileSystemFlags: NSFileProviderFileSystemFlags = [.userReadable, .userWritable], symlinkTargetPath: String? = nil) {
         itemIdentifier = identifier

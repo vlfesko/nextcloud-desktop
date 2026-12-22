@@ -550,13 +550,17 @@ import OSLog
         return progress
     }
 
-    /// The right to execute is still to be applied when the server took the new file but not its attributes.
+    /// The attributes still to be applied when the server took the new item but not them.
     static func pendingFields(ofTemplate itemTemplate: NSFileProviderItem, created item: Item?, error: Error?) -> NSFileProviderItemFields {
-        guard error == nil, let item, !item.metadata.directory, item.contentType != .symbolicLink, itemTemplate.fileSystemFlags?.contains(.userExecutable) == true, !item.fileSystemFlags.contains(.userExecutable) else {
+        guard error == nil, let item, item.contentType != .symbolicLink else {
             return []
         }
 
-        return .fileSystemFlags
+        let isFolder = item.metadata.directory
+        let wanted = MacAttributes().taking(MacAttributes.fields, from: itemTemplate, isFolder: isFolder)
+        let recorded = MacAttributes().taking(MacAttributes.fields, from: item, isFolder: isFolder)
+
+        return wanted.fieldsDiffering(from: recorded).intersection(wanted.fieldsDiffering(from: .init()))
     }
 
     /// Tell File Provider which location changes are still pending after a conflict copy uploads.

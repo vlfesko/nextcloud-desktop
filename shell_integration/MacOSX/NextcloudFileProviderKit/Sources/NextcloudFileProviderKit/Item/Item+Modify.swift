@@ -1556,7 +1556,7 @@ public extension Item {
                 modifiedItem = marked
             }
 
-            return await modifiedItem.modifyBundleContents(
+            let (changedItem, error) = await modifiedItem.modifyBundleContents(
                 bundleEntries,
                 from: newContents,
                 remotePath: newServerUrlFileName,
@@ -1570,11 +1570,17 @@ public extension Item {
                 appProxy: appProxy,
                 serverVersionKept: serverVersionKept
             )
+
+            guard error == nil, let changedItem, changedItem.itemIdentifier == itemIdentifier else {
+                return (changedItem, error)
+            }
+
+            return await changedItem.recordingAttributes(changedFields, of: itemTarget, dbManager: dbManager)
         }
 
-        guard !isFolder else {
-            logger.debug("System requested modification for folder of something other than folder name. This is not supported.", [.item: modifiedItem])
-            return (modifiedItem, nil)
+        guard !isFolder || newParentItemIdentifier == .trashContainer else {
+            let (changedItem, error) = await modifiedItem.recordingAttributes(changedFields, of: itemTarget, dbManager: dbManager)
+            return (error == nil ? changedItem : nil, error)
         }
 
         guard newParentItemIdentifier != .trashContainer else {
@@ -1632,15 +1638,13 @@ public extension Item {
             }
         }
 
-        if changedFields.contains(.fileSystemFlags), let flags = itemTarget.fileSystemFlags {
-            let (changedItem, error) = await modifiedItem.settingExecutable(flags.contains(.userExecutable), dbManager: dbManager)
+        let (changedItem, error) = await modifiedItem.recordingAttributes(changedFields, of: itemTarget, dbManager: dbManager)
 
-            guard error == nil else {
-                return (nil, error)
-            }
-
-            modifiedItem = changedItem
+        guard error == nil else {
+            return (nil, error)
         }
+
+        modifiedItem = changedItem
 
         logger.debug("All modifications processed.", [.item: modifiedItem])
         return (modifiedItem, nil)

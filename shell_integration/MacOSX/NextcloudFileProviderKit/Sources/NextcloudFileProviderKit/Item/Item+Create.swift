@@ -480,7 +480,7 @@ public extension Item {
                 return await Item.createIgnored(basedOn: itemTemplate, parentItemRemotePath: parentItemRemotePath, contents: url, account: account, remoteInterface: remoteInterface, progress: progress, dbManager: dbManager, log: log)
             }
 
-            return await Self.createBundle(
+            let (item, error) = await Self.createBundle(
                 listing.entries,
                 from: url,
                 itemTemplate: itemTemplate,
@@ -496,6 +496,8 @@ public extension Item {
                 appProxy: appProxy,
                 log: log
             )
+
+            return await (error == nil ? item?.recordingAttributes(ofTemplate: itemTemplate, dbManager: dbManager) : item, error)
         }
 
         if itemTemplate.contentType == .symbolicLink {
@@ -511,7 +513,7 @@ public extension Item {
         }
 
         guard !itemTemplateIsFolder else {
-            return await Self.createNewFolder(
+            let (item, error) = await Self.createNewFolder(
                 itemTemplate: itemTemplate,
                 remotePath: newServerUrlFileName,
                 parentItemIdentifier: parentItemIdentifier,
@@ -523,6 +525,8 @@ public extension Item {
                 dbManager: dbManager,
                 log: log
             )
+
+            return await (error == nil ? item?.recordingAttributes(ofTemplate: itemTemplate, dbManager: dbManager) : item, error)
         }
 
         let (item, error) = await Self.createNewFile(
@@ -542,11 +546,6 @@ public extension Item {
             log: log
         )
 
-        guard let item, error == nil, itemTemplate.fileSystemFlags?.contains(.userExecutable) == true else {
-            return (item, error)
-        }
-
-        // Should it fail, the file exists and the extension reports the right as still to be applied.
-        return await (item.settingExecutable(true, dbManager: dbManager).0, nil)
+        return await (item?.recordingAttributes(ofTemplate: itemTemplate, dbManager: dbManager), error)
     }
 }

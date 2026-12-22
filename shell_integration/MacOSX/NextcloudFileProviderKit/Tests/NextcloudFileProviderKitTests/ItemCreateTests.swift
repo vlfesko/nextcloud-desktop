@@ -1723,6 +1723,19 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("Icon\r")))
     }
 
+    func testCreateFolderRecordsTags() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let template = MockFileProviderItem(identifier: .init("folder-template"), filename: "Folder", contentType: .folder)
+        template.tagData = Data("tags".utf8)
+
+        let (item, error) = await create(template, remoteInterface: remoteInterface)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(item?.tagData, template.tagData)
+        XCTAssertEqual(rootItem.children.first?.macAttributes.tags, template.tagData)
+        XCTAssertEqual(FileProviderExtension.pendingFields(ofTemplate: template, created: item, error: nil), [])
+    }
+
     /// Without the server app, the properties are written on their own after the creation.
     func testCreateBundleOnServerWithoutAppMarksItAfterwards() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)

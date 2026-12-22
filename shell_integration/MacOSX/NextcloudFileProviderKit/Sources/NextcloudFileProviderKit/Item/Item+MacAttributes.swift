@@ -6,8 +6,8 @@ import Foundation
 import NextcloudKit
 
 extension Item {
-    /// Forbidden, and not supported by the server.
-    private static let permanentRefusals: Set<Int> = [403, 405, 501]
+    /// Not understood, forbidden, too large, and not supported by the server.
+    private static let permanentRefusals: Set<Int> = [400, 403, 405, 413, 501]
 
     /// The item at `remotePath` as the server lists it now.
     private static func listedItem(at remotePath: String, account: Account, remoteInterface: RemoteInterface) async -> (metadata: SendableItemMetadata?, error: NKError) {
@@ -187,27 +187,28 @@ extension Item {
     }
 
     ///
-    /// Record on the server whether the file may be executed.
+    /// Record on the server the attributes among `fields` which `source` has.
     ///
-    /// - Returns: The item with the new right. The error is set when a later attempt can succeed. When the server refuses the change for good, the item still says what is on this Mac, because the system would otherwise take the right away from the file.
+    /// - Returns: The item with them. The error is set when a later attempt can succeed. When the server refuses the change for good, the item still says what is on this Mac, because the system would otherwise take the attributes away from the file.
     ///
-    func settingExecutable(_ executable: Bool, dbManager: FilesDatabaseManager) async -> (Item, Error?) {
-        guard !metadata.directory, metadata.macAttributes.link == nil, (metadata.macAttributes.executable ?? false) != executable else {
+    func recordingAttributes(_ fields: NSFileProviderItemFields, of source: NSFileProviderItem, dbManager: FilesDatabaseManager) async -> (Item, Error?) {
+        let attributes = metadata.macAttributes.taking(fields, from: source, isFolder: metadata.directory)
+
+        guard attributes != metadata.macAttributes, attributes.link == nil else {
             return (self, nil)
         }
-
-        var attributes = metadata.macAttributes
-        attributes.executable = executable ? true : nil
 
         return await recording(attributes, dbManager: dbManager)
     }
 
-    /// Record `attributes` beside this file, whose contents the server holds already. The result is as in ``settingExecutable(_:dbManager:)``.
+    /// Record `attributes` beside this item, whose contents the server holds already. The result is as in ``recordingAttributes(_:of:dbManager:)``.
     func recording(_ attributes: MacAttributes, dbManager: FilesDatabaseManager) async -> (Item, Error?) {
-        let (etag, error) = await remoteInterface.setMacAttributes(attributes, remotePath: metadata.remotePath(), etag: metadata.etag, account: account)
+        // The server checks no ETag of a folder, whose version changes with everything in it.
+        let version = metadata.directory ? nil : metadata.etag
+        let (etag, error) = await remoteInterface.setMacAttributes(attributes, remotePath: metadata.remotePath(), etag: version, account: account)
 
         if error != .success {
-            logger.error("Could not record the attributes of a file.", [.item: itemIdentifier, .name: filename, .error: error])
+            logger.error("Could not record the attributes of an item.", [.item: itemIdentifier, .name: filename, .error: error])
 
             guard Self.permanentRefusals.contains(error.errorCode) else {
                 return (self, NSFileProviderError(.serverUnreachable))
@@ -217,7 +218,7 @@ extension Item {
         var changed = metadata
         changed.macAttributes = attributes
 
-        // The new ETag stands for the same bytes.
+        // The new ETag stands for the same contents.
         if let etag {
             changed.fileProviderContentVersion = metadata.fileProviderContentVersion ?? metadata.etag
             changed.etag = etag
@@ -226,6 +227,17 @@ extension Item {
         dbManager.addItemMetadata(changed)
 
         return await (withMetadata(changed, dbManager: dbManager), nil)
+    }
+
+    ///
+    /// Record the attributes a new item has besides its contents.
+    ///
+    /// Should it fail, the item exists and the extension reports the attributes as still to be applied.
+    ///
+    func recordingAttributes(ofTemplate itemTemplate: NSFileProviderItem, dbManager: FilesDatabaseManager) async -> Item {
+        // An existing folder of the same name keeps what the new one does not have.
+        let wanted = MacAttributes().taking(MacAttributes.fields, from: itemTemplate, isFolder: metadata.directory)
+        return await recordingAttributes(wanted.fieldsDiffering(from: .init()), of: itemTemplate, dbManager: dbManager).0
     }
 
     /// Tell the server that this folder is a package, or return `nil` when it cannot be told.

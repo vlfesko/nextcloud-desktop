@@ -319,17 +319,37 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
            !lockStateAllowsModifications,
            metadata.lockOwnerType != NKLockType.user.rawValue || metadata.lockOwner != account.username
         {
-            return executableFlag.union(.userReadable)
+            return attributeFlags.union(.userReadable)
         }
 
-        return executableFlag.union([
+        return attributeFlags.union([
             .userReadable,
             .userWritable
         ])
     }
 
-    private var executableFlag: NSFileProviderFileSystemFlags {
-        metadata.macAttributes.executable == true ? .userExecutable : []
+    private var attributeFlags: NSFileProviderFileSystemFlags {
+        let attributes = metadata.macAttributes
+        var flags: NSFileProviderFileSystemFlags = []
+
+        if attributes.executable == true { flags.insert(.userExecutable) }
+        if attributes.hidden == true { flags.insert(.hidden) }
+        if attributes.extensionHidden == true { flags.insert(.pathExtensionHidden) }
+
+        return flags
+    }
+
+    public var extendedAttributes: [String: Data] {
+        metadata.macAttributes.xattrs ?? [:]
+    }
+
+    public var tagData: Data? {
+        metadata.macAttributes.tags
+    }
+
+    public var typeAndCreator: NSFileProviderTypeAndCreator {
+        let attributes = metadata.macAttributes
+        return NSFileProviderTypeAndCreator(type: attributes.typeCode ?? 0, creator: attributes.creatorCode ?? 0)
     }
 
     public var userInfo: [AnyHashable: Any]? {

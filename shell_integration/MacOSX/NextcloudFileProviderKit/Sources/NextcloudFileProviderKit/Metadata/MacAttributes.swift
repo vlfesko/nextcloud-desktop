@@ -1,11 +1,12 @@
 //  SPDX-FileCopyrightText: 2026 Volodymyr Fesko
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+@preconcurrency import FileProvider
 import Foundation
 import NextcloudKit
 
 ///
-/// What this Mac knows about an item and the server does not: the target of a symbolic link, the right to execute and whether a folder is a package.
+/// What this Mac knows about an item and the server does not, from the target of a symbolic link to the tags of Finder.
 ///
 /// The server app `mac_attributes` keeps them as one JSON object beside the file, in the WebDAV property ``property``.
 ///
@@ -25,6 +26,20 @@ public struct MacAttributes: Codable, Equatable, Sendable {
     /// Whether the system hands over the folder as one package with its contents. Absent means a folder with items, whatever its name declares.
     public var package: Bool?
 
+    /// Whether Finder shows neither the item nor, for the second, its name extension.
+    public var hidden: Bool?
+    public var extensionHidden: Bool?
+
+    /// The tags of Finder, as the system hands them over.
+    public var tags: Data?
+
+    /// The extended attributes the system wants synchronized. It limits them to about 32 KiB for an item.
+    public var xattrs: [String: Data]?
+
+    /// The type and creator codes of Finder.
+    public var typeCode: UInt32?
+    public var creatorCode: UInt32?
+
     /// Both empty values are written as the empty string, for which the server removes its row.
     public var json: String {
         guard self != MacAttributes() else {
@@ -35,7 +50,7 @@ public struct MacAttributes: Codable, Equatable, Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
 
         guard let data = try? encoder.encode(self) else {
-            preconditionFailure("A string and a Boolean can always be encoded.")
+            preconditionFailure("Strings, Booleans, numbers and data can always be encoded.")
         }
 
         return String(decoding: data, as: UTF8.self)
@@ -51,8 +66,51 @@ public struct MacAttributes: Codable, Equatable, Sendable {
         self = (try? JSONDecoder().decode(Self.self, from: Data(json.utf8))) ?? Self()
     }
 
+    /// What tells the kind of the item. The rest can be larger than a header may be and follows on its own.
     var headers: [String: String] {
-        [Self.header: Data(json.utf8).base64EncodedString()]
+        [Self.header: Data(MacAttributes(link: link, package: package).json.utf8).base64EncodedString()]
+    }
+
+    /// The fields of an item which end up here.
+    static let fields: NSFileProviderItemFields = [.fileSystemFlags, .extendedAttributes, .tagData, .typeAndCreator]
+
+    /// These attributes with `fields` taken from `item`.
+    func taking(_ fields: NSFileProviderItemFields, from item: NSFileProviderItem, isFolder: Bool) -> MacAttributes {
+        var result = self
+
+        if fields.contains(.fileSystemFlags), let flags = item.fileSystemFlags {
+            // The system always allows a folder to be entered.
+            result.executable = !isFolder && flags.contains(.userExecutable) ? true : nil
+            result.hidden = flags.contains(.hidden) ? true : nil
+            result.extensionHidden = flags.contains(.pathExtensionHidden) ? true : nil
+        }
+
+        if fields.contains(.extendedAttributes) {
+            result.xattrs = item.extendedAttributes.flatMap { $0.isEmpty ? nil : $0 }
+        }
+
+        if fields.contains(.tagData) {
+            result.tags = (item.tagData ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+        }
+
+        if fields.contains(.typeAndCreator), let codes = item.typeAndCreator {
+            result.typeCode = codes.type == 0 ? nil : codes.type
+            result.creatorCode = codes.creator == 0 ? nil : codes.creator
+        }
+
+        return result
+    }
+
+    /// The fields in which these attributes differ from `other`.
+    func fieldsDiffering(from other: MacAttributes) -> NSFileProviderItemFields {
+        var fields: NSFileProviderItemFields = []
+
+        if (executable, hidden, extensionHidden) != (other.executable, other.hidden, other.extensionHidden) { fields.insert(.fileSystemFlags) }
+        if xattrs != other.xattrs { fields.insert(.extendedAttributes) }
+        if tags != other.tags { fields.insert(.tagData) }
+        if (typeCode, creatorCode) != (other.typeCode, other.creatorCode) { fields.insert(.typeAndCreator) }
+
+        return fields
     }
 }
 

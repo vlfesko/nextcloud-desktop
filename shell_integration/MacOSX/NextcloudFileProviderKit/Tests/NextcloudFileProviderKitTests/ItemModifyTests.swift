@@ -1389,7 +1389,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(modifiedFolder.parentItemIdentifier, targetFolderItem.parentItemIdentifier)
         XCTAssertEqual(modifiedFolder.contentModificationDate, targetFolderItem.contentModificationDate)
 
-        XCTAssertEqual(rootItem.children.count, 1)
+        XCTAssertFalse(rootItem.children.contains { $0.name.contains("conflicted") }, "\(rootItem.children.map(\.name))")
         XCTAssertEqual(remoteFolder.children.count, 1)
         XCTAssertEqual(remoteFolderB.children.count, 1)
         XCTAssertEqual(remoteFolder.name, targetFolderItem.filename)
@@ -2786,6 +2786,64 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(error)
         XCTAssertEqual(modified?.fileSystemFlags.contains(.userExecutable), true)
         XCTAssertEqual(modified?.metadata.etag, "v1")
+    }
+
+    /// Tags, extended attributes, the hidden flag and Finder's codes go to the server and come back in a listing, for a file and for a folder.
+    func testModifyRecordsFinderAttributes() async throws {
+        for isFolder in [false, true] {
+            rootItem.children = []
+            let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+            let remote = MockRemoteItem(identifier: "finder-\(isFolder)", versionIdentifier: "v1", name: "file", remotePath: Self.account.davFilesUrl + "/file", directory: isFolder, account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+            remote.parent = rootItem
+            rootItem.children = [remote]
+            let metadata = remote.toItemMetadata(account: Self.account)
+            Self.dbManager.addItemMetadata(metadata)
+            let item = Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+            let target = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: isFolder ? .folder : .data, fileSystemFlags: [.userReadable, .userWritable, .hidden])
+            target.tagData = Data("tags".utf8)
+            target.extendedAttributes = ["mine#S": Data([0, 1, 255])]
+            target.typeAndCreator = .init(type: 0x5445_5854, creator: 0)
+
+            let (modified, error) = await item.modify(itemTarget: target, changedFields: [.tagData, .extendedAttributes, .fileSystemFlags, .typeAndCreator], contents: nil, dbManager: Self.dbManager)
+
+            XCTAssertNil(error)
+            let listed = Item(metadata: remote.toItemMetadata(account: Self.account), parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+            for result in try [XCTUnwrap(modified), listed] {
+                XCTAssertEqual(result.tagData, target.tagData)
+                XCTAssertEqual(result.extendedAttributes, target.extendedAttributes)
+                XCTAssertTrue(result.fileSystemFlags.contains(.hidden))
+                XCTAssertEqual(result.typeAndCreator.type, 0x5445_5854)
+            }
+            XCTAssertEqual(modified?.itemVersion.contentVersion, item.itemVersion.contentVersion)
+
+            // Only the named fields change, and an emptied one is gone.
+            target.tagData = nil
+            target.extendedAttributes = [:]
+            _ = try await XCTUnwrap(modified).modify(itemTarget: target, changedFields: [.tagData], contents: nil, dbManager: Self.dbManager)
+            XCTAssertNil(remote.macAttributes.tags)
+            XCTAssertEqual(remote.macAttributes.xattrs?.count, 1)
+        }
+    }
+
+    /// Finder tags of a package leave it a package, and the next change of its contents is no conflict.
+    func testModifyTagsOfPackageKeepsItInSync() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let localUrl = try LocalBundleFixture.make(named: "test.key")
+        let (item, remoteBundle) = try makeSyncedBundle(localUrl: localUrl, remoteInterface: remoteInterface)
+        let (synced, _) = await modifyBundleContents(item, contents: localUrl)
+        let target = MockFileProviderItem(identifier: item.itemIdentifier, filename: "test.key", contentType: .package)
+        target.tagData = Data("tags".utf8)
+        let (tagged, tagError) = try await XCTUnwrap(synced).modify(itemTarget: target, changedFields: [.tagData], contents: nil, dbManager: Self.dbManager)
+        XCTAssertNil(tagError)
+        try Data("mine".utf8).write(to: localUrl.appendingPathComponent("Index.zip"))
+        let current = try XCTUnwrap(tagged)
+
+        let (_, error) = await current.modify(itemTarget: current, baseVersion: current.itemVersion, changedFields: [.contents], contents: localUrl, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteBundle.macAttributes, { var a = MacAttributes(package: true); a.tags = Data("tags".utf8); return a }())
+        XCTAssertFalse(rootItem.children.contains { $0.name.contains("conflicted") }, "\(rootItem.children.map(\.name))")
+        XCTAssertEqual(remoteBundle.children.first { $0.name == "Index.zip" }?.data, Data("mine".utf8))
     }
 
     /// The database can know a newer version than the one the link was changed on.

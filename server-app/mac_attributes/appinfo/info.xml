@@ -3,9 +3,9 @@
 	xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
 	<id>mac_attributes</id>
 	<name>Mac attributes</name>
-	<summary>Symbolic links and executable files for the Mac client</summary>
-	<description>Keeps what a Mac knows about a file and the server does not: the target of a symbolic link, the right to execute and whether a folder is a package. Clients read and write it as a WebDAV property.</description>
-	<version>0.1.0</version>
+	<summary>Symbolic links, executable files, Finder tags and extended attributes for the Mac client</summary>
+	<description>Keeps what a Mac knows about a file and the server does not: the target of a symbolic link, the right to execute, whether a folder is a package, Finder tags and extended attributes. Everyone who sees a file sees them, tags included. Clients read and write it as a WebDAV property.</description>
+	<version>0.2.0</version>
 	<licence>agpl</licence>
 	<author>Volodymyr Fesko</author>
 	<namespace>MacAttributes</namespace>

@@ -30,7 +30,7 @@ use Sabre\HTTP\ResponseInterface;
 class AttributesPlugin extends ServerPlugin {
 	public const PROPERTY = '{https://fesko.dev/ns}mac-attributes';
 	public const HEADER = 'X-Mac-Attributes';
-	private const MAX_BYTES = 65536;
+	private const MAX_BYTES = 262144;
 
 	private Server $server;
 
