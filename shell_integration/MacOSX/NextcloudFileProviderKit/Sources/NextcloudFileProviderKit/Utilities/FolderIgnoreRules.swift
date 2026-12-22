@@ -93,11 +93,16 @@ public actor FolderIgnoreRules {
             root = nil
         }
 
+        // One read for all folders above the item.
+        guard let rows = dbManager.itemMetadatas(named: [Self.gitFormatName, Self.listFormatName]) else {
+            throw NSFileProviderError(.cannotSynchronize)
+        }
+
         var gitRules: [(folder: String, rules: GitIgnoreRules)] = []
 
         for depth in 0 ..< components.count {
             let folder = components.prefix(depth).joined(separator: "/")
-            let rules = try await rules(ofFolder: folder, localRoot: root)
+            let rules = try await rules(ofFolder: folder, localRoot: root, rows: rows)
 
             if let git = rules.git {
                 gitRules.append((folder, git))
@@ -115,16 +120,16 @@ public actor FolderIgnoreRules {
     }
 
     /// Read anew for every item: a rule file copied in a moment ago must count at once.
-    private func rules(ofFolder folder: String, localRoot: URL?) async throws -> Rules {
+    private func rules(ofFolder folder: String, localRoot: URL?, rows: [String: SendableItemMetadata]) async throws -> Rules {
         var rules = Rules()
 
-        if let text = try await text(of: Self.gitFormatName, inFolder: folder, localRoot: localRoot) {
+        if let text = try await text(of: Self.gitFormatName, inFolder: folder, localRoot: localRoot, rows: rows) {
             let parsed = parsedGit[text] ?? GitIgnoreRules(text: text)
             remember { parsedGit[text] = parsed }
             rules.git = parsed.isEmpty ? nil : parsed
         }
 
-        if let text = try await text(of: Self.listFormatName, inFolder: folder, localRoot: localRoot) {
+        if let text = try await text(of: Self.listFormatName, inFolder: folder, localRoot: localRoot, rows: rows) {
             // The list format has no way to say "folders only": such a pattern counts for the name.
             let patterns = text.components(separatedBy: .newlines).map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
             let parsed = parsedLists[text] ?? IgnoredFilesMatcher(ignoreList: patterns, log: log)
@@ -148,11 +153,11 @@ public actor FolderIgnoreRules {
     ///
     /// The file on this Mac counts when it is new here or was changed here since the server's version; otherwise the server's version does, which may not have reached this disk yet. It is fetched once for each version.
     ///
-    private func text(of name: String, inFolder folder: String, localRoot: URL?) async throws -> String? {
+    private func text(of name: String, inFolder folder: String, localRoot: URL?, rows: [String: SendableItemMetadata]) async throws -> String? {
         let relativePath = folder.isEmpty ? name : folder + "/" + name
         let remotePath = account.davFilesUrl + "/" + relativePath
         let local = localRoot.map { Self.localFile(at: $0.appendingPathComponent(relativePath)) }
-        let row = dbManager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: remotePath).flatMap { $0.deleted || $0.directory || $0.etag.isEmpty ? nil : $0 }
+        let row = rows[remotePath].flatMap { $0.etag.isEmpty ? nil : $0 }
 
         switch local {
             case let .text(text, modified):

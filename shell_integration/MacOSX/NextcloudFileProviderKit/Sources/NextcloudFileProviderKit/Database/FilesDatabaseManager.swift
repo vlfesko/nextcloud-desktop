@@ -2256,6 +2256,17 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// The rows of the files with one of these names, by their path on the server. `nil` when the database cannot be read.
+    func itemMetadatas(named names: [String]) -> [String: SendableItemMetadata]? {
+        read("Could not read the rows of files by name.") { db in
+            try ItemMetadataRecord
+                .filter(names.contains(ItemMetadataRecord.Columns.fileName) && ItemMetadataRecord.Columns.deleted == false && ItemMetadataRecord.Columns.directory == false)
+                .fetchRecords(db, logger: logger)
+                .map(\.metadata)
+                .reduce(into: [:]) { $0[$1.remotePath()] = $1 }
+        }
+    }
+
     /// The bundles this client started to create on the server and has not finished.
     ///
     /// The system still holds each as a new item of its own. Told of the server's half, it would put that in place of the whole local one and give the local one a number.
