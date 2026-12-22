@@ -34,6 +34,8 @@ public final class TransferBoard: @unchecked Sendable {
 
     public static let listed = 20
     static let remembered = 10
+    /// More than any file is; keeps the arithmetic far from the ends of its type.
+    static let largest: Int64 = 1 << 50
 
     private struct Entry {
         let key: String
@@ -81,7 +83,7 @@ public final class TransferBoard: @unchecked Sendable {
         lock.lock()
         order += 1
         changes += 1
-        entries[id] = Entry(key: key, name: name, upload: upload, bytes: max(bytes, 0), progress: progress, order: order)
+        entries[id] = Entry(key: key, name: name, upload: upload, bytes: min(max(bytes, 0), Self.largest), progress: progress, order: order)
 
         if timer == nil {
             let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -114,6 +116,18 @@ public final class TransferBoard: @unchecked Sendable {
         } else {
             endedDownload += max(entry.bytes - entry.done, 0)
         }
+    }
+
+    /// Forgets that the last request for an item failed: it was deleted, or is kept on this Mac from now on.
+    public func forget(key: String) {
+        lock.lock()
+        let before = failed.count
+        failed.removeAll { $0.key == key }
+        if failed.count != before {
+            changes += 1
+        }
+        lock.unlock()
+        reportNow()
     }
 
     /// Takes a transfer out without counting its remaining bytes and without calling it failed.

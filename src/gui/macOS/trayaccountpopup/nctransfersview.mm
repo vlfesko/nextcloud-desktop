@@ -35,7 +35,12 @@ using namespace OCC::Mac::TrayPopupViewUtils;
 
 namespace {
 
-constexpr int kListedTransfers = 5;
+/// On a low screen fewer files are listed, so the popup with its activity below still fits.
+int listedTransfers()
+{
+    const auto screen = NSScreen.mainScreen;
+    return screen && screen.visibleFrame.size.height < 900.0 ? 3 : 5;
+}
 constexpr CGFloat kTransferRowHeight = 38.0;
 constexpr CGFloat kStatusRowHeight = 40.0;
 const QString kDot = QStringLiteral(" ") + QChar(0x00B7) + QStringLiteral(" ");
@@ -208,6 +213,7 @@ Pending pendingFor(NSString *domainIdentifier)
     NSString *_pauseShown; //!< Which pause rows are there now, so they are built again only when that changes.
     BOOL _pauseChoice;     //!< The four lengths of a pause are shown.
     CGFloat _lastHeight;
+    int _listed;
     QMetaObject::Connection _connection;
     NSTimer *_timer; //!< The system's count of what is left changes without a report of the extension.
 }
@@ -248,6 +254,7 @@ Pending pendingFor(NSString *domainIdentifier)
     _hoverAction = [hoverAction copy];
     _onResize = [onResize copy];
     _lastHeight = -1.0;
+    _listed = listedTransfers();
     self.translatesAutoresizingMaskIntoConstraints = NO;
 
     _stack = [[NSStackView alloc] init];
@@ -273,7 +280,7 @@ Pending pendingFor(NSString *domainIdentifier)
     [_stack addArrangedSubview:[self textRowWithLabels:@[_status, _statusDetail] height:kStatusRowHeight]];
 
     _rows = [NSMutableArray array];
-    for (auto index = 0; index < kListedTransfers; ++index) {
+    for (auto index = 0; index < _listed; ++index) {
         auto row = [[NCTransferRow alloc] initWithWidth:width];
         row.hidden = YES;
         [_rows addObject:row];
@@ -459,7 +466,7 @@ Pending pendingFor(NSString *domainIdentifier)
     _statusDetail.stringValue = detail.join(kDot).toNSString();
     _statusDetail.hidden = detail.isEmpty();
 
-    for (auto index = 0; index < kListedTransfers; ++index) {
+    for (auto index = 0; index < _listed; ++index) {
         NCTransferRow *row = _rows[index];
         if (paused || index >= transfers.size()) {
             row.hidden = YES;
@@ -486,7 +493,7 @@ Pending pendingFor(NSString *domainIdentifier)
         row.hidden = NO;
     }
 
-    const auto shown = paused ? 0 : qMin<qint64>(transfers.size(), kListedTransfers);
+    const auto shown = paused ? 0 : qMin<qint64>(transfers.size(), _listed);
     const auto more = paused ? 0 : filesLeft - shown;
     _moreRow.hidden = more <= 0 || shown == 0;
     if (more > 0) {

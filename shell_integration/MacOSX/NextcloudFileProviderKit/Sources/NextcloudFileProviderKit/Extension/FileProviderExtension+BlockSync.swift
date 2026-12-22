@@ -55,13 +55,13 @@ public extension FileProviderExtension {
         config.globalDefaults.set(until < 0 ? -1 : until, forKey: Self.pausedUntilKey)
         config.globalDefaults.set(true, forKey: "blockSync")
         tellPause()
-        scheduleResume(at: until)
+        Self.scheduleResume(at: until, in: config.globalDefaults)
     }
 
     /// After a start of the extension: tells the pause it finds to the app and waits for its end again.
     internal func restorePause() {
         tellPause()
-        scheduleResume(at: config.globalDefaults.double(forKey: Self.pausedUntilKey))
+        Self.scheduleResume(at: config.globalDefaults.double(forKey: Self.pausedUntilKey), in: config.globalDefaults)
     }
 
     internal func resumeSync() {
@@ -89,16 +89,28 @@ public extension FileProviderExtension {
         transfers.setPausedUntil(until > 0 ? until : -1)
     }
 
-    private func scheduleResume(at until: Double) {
+    /// Ends the pause when its time has come. It belongs to the process, not to one domain: the domain which set the
+    /// pause may be gone by then, and the others hear of the end by observing the defaults.
+    private static func scheduleResume(at until: Double, in defaults: UserDefaults) {
         guard until > 0 else {
             return
         }
 
         // By the wall clock, so that a sleeping Mac does not stretch the pause.
         let wait = max(until - Date().timeIntervalSince1970, 0) + 0.5
-        DispatchQueue.global().asyncAfter(wallDeadline: .now() + wait) { [weak self] in
-            // Reading it ends a pause whose time has come; a pause set anew since then stays.
-            _ = self?.blockSync
+        DispatchQueue.global().asyncAfter(wallDeadline: .now() + wait) {
+            pauseLock.lock()
+            defer { pauseLock.unlock() }
+
+            // A pause set anew since then has another end, and stays.
+            let current = defaults.double(forKey: pausedUntilKey)
+
+            guard defaults.object(forKey: "blockSync") as? Bool == true, current > 0, Date().timeIntervalSince1970 >= current else {
+                return
+            }
+
+            defaults.removeObject(forKey: pausedUntilKey)
+            defaults.removeObject(forKey: "blockSync")
         }
     }
 

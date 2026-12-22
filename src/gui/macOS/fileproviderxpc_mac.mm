@@ -340,12 +340,19 @@ void FileProviderXPC::setSyncPausedUntil(const double timestamp) const
 {
     NSNumber *const until = timestamp == 0 ? nil : @(timestamp < 0 ? -1.0 : timestamp);
 
-    for (const auto &fileProviderDomainIdentifier : _clientCommConnections.keys()) {
-        qCInfo(lcFileProviderXPC) << "Setting the pause of file provider domain" << fileProviderDomainIdentifier << "to" << timestamp;
-        const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
-        const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
-        [service setSyncPausedUntil:until];
+    // The pause is one for all domains of the extension, and every domain hears of it by itself. So it is told to
+    // one of them only: told to each over its own connection, an earlier request could arrive after a later one.
+    auto identifiers = _clientCommConnections.keys();
+    std::sort(identifiers.begin(), identifiers.end());
+    if (identifiers.isEmpty()) {
+        qCWarning(lcFileProviderXPC) << "No file provider domain is connected, the pause could not be set.";
+        return;
     }
+
+    qCInfo(lcFileProviderXPC) << "Setting the pause through file provider domain" << identifiers.first() << "to" << timestamp;
+    const auto clientCommConnection = _clientCommConnections.value(identifiers.first());
+    const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
+    [service setSyncPausedUntil:until];
 }
 
 void FileProviderXPC::setIgnoreList() const

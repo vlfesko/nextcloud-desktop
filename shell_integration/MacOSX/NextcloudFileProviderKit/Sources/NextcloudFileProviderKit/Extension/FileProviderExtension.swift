@@ -559,7 +559,14 @@ import OSLog
                 serverVersionKept: { serverVersionKept.withLock { $0 = true } }
             )
 
-            completeSyncAction(actionId, error: error)
+            if (error as? NSFileProviderError)?.code == .excludedFromSync {
+                // Kept on this Mac from now on: nothing was sent, and nothing failed.
+                transfers.forget(key: identifier.rawValue)
+                transfers.drop(actionId)
+                removeSyncAction(actionId)
+            } else {
+                completeSyncAction(actionId, error: error)
+            }
             ignoreRulesChanged(with: existingItem.filename, item.filename)
 
             let stillPendingFields = Self.pendingConflictCopyLocationFields(
@@ -715,6 +722,8 @@ import OSLog
                 insertErrorAction(actionId)
                 signalEnumerator(completionHandler: { _ in })
             } else {
+                // The item is gone: so is what was remembered about its last failure.
+                transfers.forget(key: identifier.rawValue)
                 removeSyncAction(actionId)
             }
 
