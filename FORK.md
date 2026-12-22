@@ -28,7 +28,7 @@ let the official client synchronize a folder with packages: it still empties the
 
 ## Build
 
-    admin/osx/build-fork.sh        # both processors, needs Xcode and a Developer ID certificate
+    admin/osx/make_maccloud.sh     # one image for both processors, needs Xcode and a Developer ID certificate
 
 If it waits at `core/cacert`, the KDE mirror is down: put `cacert-2025-09-09.zip` from another mirror (SHA-256
 `f976dfe287484e786c899e2f009efc2ba290eb1cdb204a537ca89aa5a16700a7`) into `craft/<target>/download/archives/core/cacert/`.
