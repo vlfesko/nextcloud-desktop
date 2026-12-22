@@ -23,7 +23,7 @@ struct LocalAttributesTests {
     @Test func onlySyncableAttributesAreReadAndTheyComeBack() throws {
         let source = try file("a", "a")
         let binary = Data([0, 255, 1])
-        for (name, value) in ["mine#S": binary, "not-synchronized": binary, "com.apple.metadata:_kMDItemUserTags": Data("tags".utf8)] {
+        for (name, value) in ["mine#S": binary, "not-synchronized": binary, "com.apple.quarantine": Data("0081;0;test;".utf8), "com.apple.metadata:_kMDItemUserTags": Data("tags".utf8)] {
             #expect(value.withUnsafeBytes { setxattr(source.path, name, $0.baseAddress, value.count, 0, 0) } == 0)
         }
 
@@ -31,6 +31,7 @@ struct LocalAttributesTests {
         #expect(found["mine#S"] == binary)
         #expect(found["com.apple.metadata:_kMDItemUserTags"] == Data("tags".utf8))
         #expect(found["not-synchronized"] == nil)
+        #expect(found["com.apple.quarantine"] == nil)
 
         var attributes = MacAttributes(executable: true)
         attributes.xattrs = found

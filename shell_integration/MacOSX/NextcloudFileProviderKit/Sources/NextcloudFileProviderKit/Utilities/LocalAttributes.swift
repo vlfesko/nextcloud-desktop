@@ -11,6 +11,9 @@ enum LocalAttributes {
     /// As much as the system synchronizes for an item of its own.
     private static let maximumBytes = 32 * 1024
 
+    /// Each Mac marks what this extension writes on its own.
+    private static let quarantine = "com.apple.quarantine"
+
     private static let syncIntent = xattr_operation_intent_t(XATTR_OPERATION_INTENT_SYNC)
 
     /// The extended attributes of the file which macOS wants synchronized, or `nil` when there are none. The largest are left out when they are too many.
@@ -38,7 +41,7 @@ enum LocalAttributes {
         var found: [(name: String, value: Data)] = try names.prefix(read).split(separator: 0).compactMap { bytes in
             let name = String(decoding: bytes.map(UInt8.init(bitPattern:)), as: UTF8.self)
 
-            guard xattr_preserve_for_intent(name, syncIntent) != 0, let value = try value(of: name, at: path) else {
+            guard name != quarantine, xattr_preserve_for_intent(name, syncIntent) != 0, let value = try value(of: name, at: path) else {
                 return nil
             }
 
