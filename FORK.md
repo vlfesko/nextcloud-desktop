@@ -1,4 +1,4 @@
-# What this fork changes
+# MacCloud: what this fork changes
 
 A build of the Nextcloud desktop client for macOS (File Provider mode) which keeps packages, symbolic links and file
 attributes. Branch `packages`, based on `6daadba8e0` of upstream `master`.
@@ -23,7 +23,7 @@ access control lists. Tags are seen by everyone the file is shared with.
   the file a new ETag when they change, so other Macs learn of it. Without it links and rights reach only the user
   who made them, and changes of attributes alone reach no other Mac.
 
-The client signs and identifies itself as `dev.fesko.nextcloud`, so it can be installed beside the official one. Do not
+The client signs and identifies itself as `dev.fesko.maccloud`, so it can be installed beside the official one. Do not
 let the official client synchronize a folder with packages: it still empties them.
 
 ## Build
@@ -41,7 +41,7 @@ Copy `server-app/mac_attributes` to `custom_apps/` of the server, owned by the w
 ## Beside the official client, and back
 
 The two clients have identities of their own, so each keeps its own folder in `~/Library/CloudStorage`:
-`Nextcloud-<server>-<name>` and `NextcloudDev-<server>-<name>`. Never point one at the other's folder. What they share
+`Nextcloud-<server>-<name>` and `MacCloud-<server>-<name>`. Never point one at the other's folder. What they share
 is the server, so what one does wrong there reaches the other.
 
 Moving to the fork:
