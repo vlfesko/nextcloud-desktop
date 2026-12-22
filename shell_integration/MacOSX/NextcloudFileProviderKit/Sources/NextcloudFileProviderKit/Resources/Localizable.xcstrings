@@ -18,6 +18,18 @@
             "state" : "translated",
             "value" : "This macOS bundle is not synchronized because the server holds names in it which differ only in case, such as “%@”, and this Mac cannot keep them apart. Rename one of them on the server."
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот пакет macOS не синхронизируется: на сервере в нём есть имена, которые отличаются только регистром букв, например «%@», а этот Mac не может их различить. Переименуйте один из этих файлов на сервере."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей пакет macOS не синхронізується: на сервері в ньому є імена, що відрізняються лише регістром літер, наприклад «%@», а цей Mac не може їх розрізнити. Перейменуйте один із цих файлів на сервері."
+          }
         }
       }
     },
@@ -30,6 +42,18 @@
             "state" : "translated",
             "value" : "This macOS bundle is no longer synchronized because of “%@”: symbolic links, executable files and names the server does not accept, such as the hidden “Icon” file of a custom Finder icon, are not supported. The server keeps its last synchronized version."
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот пакет macOS больше не синхронизируется из-за «%@»: символические ссылки, исполняемые файлы и имена, которые не принимает сервер (например, скрытый файл «Icon» со значком папки), не поддерживаются. На сервере остаётся последняя синхронизированная версия."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей пакет macOS більше не синхронізується через «%@»: символьні посилання, виконувані файли та імена, які не приймає сервер (наприклад, прихований файл «Icon» зі значком теки), не підтримуються. На сервері лишається остання синхронізована версія."
+          }
         }
       }
     },
@@ -41,6 +65,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This macOS bundle cannot be synchronized because of “%@”: symbolic links, executable files and names the server does not accept, such as the hidden “Icon” file of a custom Finder icon, are not supported. It remains on this Mac only."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот пакет macOS не синхронизируется из-за «%@»: символические ссылки, исполняемые файлы и имена, которые не принимает сервер (например, скрытый файл «Icon» со значком папки), не поддерживаются. Пакет остаётся только на этом Mac."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей пакет macOS не синхронізується через «%@»: символьні посилання, виконувані файли та імена, які не приймає сервер (наприклад, прихований файл «Icon» зі значком теки), не підтримуються. Пакет лишається тільки на цьому Mac."
           }
         }
       }
