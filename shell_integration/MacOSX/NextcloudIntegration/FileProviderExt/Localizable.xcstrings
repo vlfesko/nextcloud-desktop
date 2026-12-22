@@ -101,6 +101,12 @@
             "value" : "Permitir liberação automática de espaço"
           }
         },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключить автономный режим"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
@@ -122,7 +128,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Дозволити автоматичне очищення місця"
+            "value" : "Вимкнути автономний режим"
           }
         },
         "zh_HK" : {
@@ -239,6 +245,12 @@
             "value" : "Sempre manter baixados"
           }
         },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автономный режим"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
@@ -260,7 +272,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Завжди тримати завантажене"
+            "value" : "Зробити автономним"
           }
         },
         "zh_HK" : {
@@ -680,7 +692,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Копировать внутреннюю ссылку"
+            "value" : "Копировать ссылку"
           }
         },
         "sc" : {
@@ -998,7 +1010,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сценарии файла"
+            "value" : "Действия с файлом"
           }
         },
         "sk_SK" : {
@@ -1040,7 +1052,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Дії з файлами"
+            "value" : "Дії з файлом"
           }
         },
         "zh_CN" : {
@@ -1382,7 +1394,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открыть в браузере"
+            "value" : "Просмотреть в браузере"
           }
         },
         "sc" : {
@@ -1442,7 +1454,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Відкрити у переглядачі"
+            "value" : "Відкрити в браузері"
           }
         },
         "uz" : {
@@ -1529,6 +1541,12 @@
             "value" : "Remover download"
           }
         },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только онлайн-режим"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1538,7 +1556,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вилучити завантажене"
+            "value" : "Зберегти лише онлайн"
           }
         },
         "zh_HK" : {
@@ -1607,6 +1625,12 @@
             "value" : "Remover itens baixados"
           }
         },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только онлайн-режим"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1616,7 +1640,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вилучити завантажені об'єкти"
+            "value" : "Зберегти лише онлайн"
           }
         },
         "zh_HK" : {

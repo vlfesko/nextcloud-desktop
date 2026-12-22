@@ -4372,6 +4372,12 @@
             "value" : "Liberar espaço"
           }
         },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только онлайн-режим"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4387,7 +4393,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Звільнити місце"
+            "value" : "Зберегти лише онлайн"
           }
         },
         "zh_HK" : {
@@ -5430,6 +5436,12 @@
             "value" : "Trancar arquivo"
           }
         },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокировать редактирование"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5445,7 +5457,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Заблокувати файл"
+            "value" : "Заблокувати редагування"
           }
         },
         "zh_HK" : {
@@ -7038,6 +7050,12 @@
             "value" : "Opções de compartilhamento"
           }
         },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поделиться…"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7059,7 +7077,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Параметри поширення"
+            "value" : "Поділитися…"
           }
         },
         "uz" : {
@@ -8782,6 +8800,12 @@
             "value" : "Destrancar arquivo"
           }
         },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разблокировать редактирование"
+          }
+        },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8803,7 +8827,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Розблокувати файл"
+            "value" : "Розблокувати редагування"
           }
         },
         "zh_HK" : {
