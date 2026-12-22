@@ -67,6 +67,64 @@ final class BlockSyncTests {
         }
     }
 
+    @Test("A pause with an end blocks until its time, and is told to the app.")
+    func pauseWithAnEnd() throws {
+        let ext = makeExtension()
+        let until = Date().timeIntervalSince1970 + 3600
+
+        ext.setSyncPausedUntil(NSNumber(value: until))
+
+        #expect(ext.blockSync)
+        #expect(globalDefaults.double(forKey: "blockSyncUntil") == until)
+        #expect(ext.transfers.sample(after: 0).pausedUntil == until)
+
+        ext.setSyncPausedUntil(nil)
+
+        #expect(!ext.blockSync)
+        #expect(globalDefaults.object(forKey: Self.key) == nil)
+        #expect(globalDefaults.object(forKey: "blockSyncUntil") == nil)
+        #expect(ext.transfers.sample(after: 0).pausedUntil == 0)
+    }
+
+    @Test("A pause with no end stays, also through a restart of the extension.")
+    func pauseWithNoEnd() {
+        makeExtension().setSyncPausedUntil(-1)
+
+        let restarted = makeExtension()
+
+        #expect(restarted.blockSync)
+        #expect(restarted.transfers.sample(after: 0).pausedUntil == -1)
+    }
+
+    @Test("A pause is over once its time has come.")
+    func pauseEndsByItself() {
+        let ext = makeExtension()
+        globalDefaults.set(true, forKey: Self.key)
+        globalDefaults.set(Date().timeIntervalSince1970 - 1, forKey: "blockSyncUntil")
+
+        #expect(!ext.blockSync)
+        #expect(globalDefaults.object(forKey: Self.key) == nil)
+        #expect(ext.transfers.sample(after: 0).pausedUntil == 0)
+    }
+
+    @Test("A time already past resumes instead of pausing.")
+    func pauseUntilThePast() {
+        let ext = makeExtension()
+        ext.setSyncPausedUntil(NSNumber(value: Date().timeIntervalSince1970 - 5))
+
+        #expect(!ext.blockSync)
+    }
+
+    @Test("The key written by hand, with no end beside it, blocks with no end.")
+    func keyByHandHasNoEnd() {
+        globalDefaults.set(true, forKey: Self.key)
+
+        let ext = makeExtension()
+
+        #expect(ext.blockSync)
+        #expect(ext.transfers.sample(after: 0).pausedUntil == -1)
+    }
+
     @Test("An absent key does not block synchronization.")
     func absentKeyDoesNotBlock() {
         #expect(makeExtension().blockSync == false)

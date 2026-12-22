@@ -76,6 +76,8 @@ import OSLog
 
     var syncActions = Set<UUID>()
     var errorActions = Set<UUID>()
+    /// What is being transferred, for the status window of the app.
+    let transfers = TransferBoard()
     var actionsLock = NSLock()
 
     // Serialization state for `setupDomainAccount(…)`. See the method for details.
@@ -157,6 +159,11 @@ import OSLog
         keychain = Keychain(domain: domain, log: log)
         super.init()
         observeBlockSync()
+        transfers.reportTo { [weak self] text in
+            guard let self else { return }
+            app?.reportTransfers?(text, forDomainIdentifier: self.domain.identifier.rawValue)
+        }
+        restorePause()
     }
 
     public func invalidate() {
@@ -187,6 +194,7 @@ import OSLog
         syncActions.remove(actionId)
         errorActions.insert(actionId)
         actionsLock.unlock()
+        transfers.finish(actionId, failed: true)
         updatedSyncStateReporting(oldActions: oldActions)
     }
 
@@ -198,11 +206,16 @@ import OSLog
         syncActions.remove(actionId)
         errorActions.remove(actionId)
         actionsLock.unlock()
+        transfers.finish(actionId, failed: false)
         updatedSyncStateReporting(oldActions: oldActions)
     }
 
     func completeSyncAction(_ actionId: UUID, error: Error?) {
         if error == nil || (error as? CocoaError)?.code == .userCancelled {
+            if error != nil {
+                // Cancelled: its remaining bytes were not transferred.
+                transfers.drop(actionId)
+            }
             removeSyncAction(actionId)
         } else {
             insertErrorAction(actionId)
@@ -286,6 +299,9 @@ import OSLog
         }
 
         let progress = Progress()
+        if let known = dbManager?.itemMetadata(itemIdentifier) {
+            transfers.start(actionId, name: known.fileName, upload: false, bytes: known.size, progress: progress)
+        }
 
         Task {
             let (localUrl, updatedItem, error) = await NetworkOperationCancellation(log: log).run(progress: progress) { cancellation in
@@ -406,6 +422,7 @@ import OSLog
         }
 
         let progress = Progress()
+        transfers.start(actionId, name: itemTemplate.filename, upload: true, bytes: url == nil ? 0 : itemTemplate.documentSize??.int64Value ?? 0, progress: progress)
         createUploadJournalCleanup.createStarted()
         Task {
             defer { createUploadJournalCleanup.createFinished() }
@@ -494,6 +511,7 @@ import OSLog
         }
 
         let progress = Progress()
+        transfers.start(actionId, name: item.filename, upload: true, bytes: newContents == nil ? 0 : item.documentSize??.int64Value ?? 0, progress: progress)
 
         Task {
             let existingItem: Item
@@ -1265,5 +1283,6 @@ import OSLog
         logger.debug("Reporting current synchronization state on request.", [.name: argument])
 
         app?.reportSyncStatus(argument, forDomainIdentifier: domain.identifier.rawValue)
+        transfers.reportNow()
     }
 }

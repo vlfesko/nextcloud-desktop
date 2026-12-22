@@ -125,6 +125,16 @@ NS_ASSUME_NONNULL_BEGIN
  */
 - (void)reportInsufficientQuotaSummaryForDomainIdentifier:(NSString *)domainIdentifier;
 
+@optional
+
+/**
+ * @brief The file provider extension tells what it is transferring right now, about once a second while it does.
+ *
+ * @param transfers JSON of `TransferBoard.Snapshot`: the running transfers with their progress and speed, the upload and download speed, the names of the items which failed, and until when synchronization is paused.
+ * @param domainIdentifier The file provider domain identifier for the account.
+ */
+- (void)reportTransfers:(NSString *)transfers forDomainIdentifier:(NSString *)domainIdentifier;
+
 @end
 
 NS_ASSUME_NONNULL_END

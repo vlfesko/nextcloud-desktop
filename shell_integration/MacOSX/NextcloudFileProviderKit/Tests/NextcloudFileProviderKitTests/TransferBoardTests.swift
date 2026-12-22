@@ -1,0 +1,90 @@
+//  SPDX-FileCopyrightText: 2026 Volodymyr Fesko
+//  SPDX-License-Identifier: GPL-2.0-or-later
+
+import Foundation
+@testable import NextcloudFileProviderKit
+import Testing
+
+@Suite struct TransferBoardTests {
+    @Test func aTransferShowsItsProgressAndSpeed() {
+        let board = TransferBoard()
+        let progress = Progress(totalUnitCount: 100)
+        let id = UUID()
+        board.start(id, name: "film.mov", upload: true, bytes: 1000, progress: progress)
+
+        progress.completedUnitCount = 30
+        let first = board.sample(after: 1)
+        #expect(first.count == 1)
+        #expect(first.transfers == [.init(name: "film.mov", upload: true, bytes: 1000, done: 300, speed: 300)])
+        #expect(first.uploadSpeed == 150)
+        #expect(first.downloadSpeed == 0)
+
+        progress.completedUnitCount = 50
+        let second = board.sample(after: 2)
+        #expect(second.transfers.first?.done == 500)
+        #expect(second.transfers.first?.speed == 100)
+    }
+
+    @Test func aTransferEndedBetweenTwoSamplesCountsWithTheRestOfItsBytes() {
+        let board = TransferBoard()
+        let id = UUID()
+        board.start(id, name: "a.txt", upload: false, bytes: 400, progress: Progress(totalUnitCount: 1))
+        board.finish(id, failed: false)
+
+        let snapshot = board.sample(after: 1)
+        #expect(snapshot.count == 0)
+        #expect(snapshot.downloadSpeed == 200)
+        #expect(board.sample(after: 1).downloadSpeed == 0)
+    }
+
+    @Test func aFailedItemIsRememberedUntilItSucceeds() {
+        let board = TransferBoard()
+        let first = UUID()
+        board.start(first, name: "a.txt", upload: true, bytes: 10, progress: nil)
+        board.finish(first, failed: true)
+        #expect(board.sample(after: 1).failed == ["a.txt"])
+        #expect(board.sample(after: 1).uploadSpeed == 0)
+
+        let second = UUID()
+        board.start(second, name: "a.txt", upload: true, bytes: 10, progress: nil)
+        board.finish(second, failed: false)
+        #expect(board.sample(after: 1).failed.isEmpty)
+    }
+
+    @Test func onlyTheFirstTransfersAreListedAndProgressNeverGoesBack() {
+        let board = TransferBoard()
+        let progress = Progress(totalUnitCount: 10)
+        board.start(UUID(), name: "0", upload: true, bytes: 100, progress: progress)
+        for index in 1 ... 30 {
+            board.start(UUID(), name: "\(index)", upload: true, bytes: 1, progress: nil)
+        }
+
+        progress.completedUnitCount = 8
+        #expect(board.sample(after: 1).transfers.first?.done == 80)
+        progress.completedUnitCount = 2
+        let snapshot = board.sample(after: 1)
+        #expect(snapshot.transfers.first?.done == 80)
+        #expect(snapshot.count == 31)
+        #expect(snapshot.transfers.count == TransferBoard.listed)
+        #expect(snapshot.transfers.map(\.name).prefix(3) == ["0", "1", "2"])
+    }
+
+    @Test func thePauseIsToldAtOnce() throws {
+        let board = TransferBoard()
+        let told = Told()
+        board.reportTo { told.add($0) }
+        board.setPausedUntil(-1)
+
+        let text = try #require(told.all.last)
+        let snapshot = try JSONDecoder().decode(TransferBoard.Snapshot.self, from: Data(text.utf8))
+        #expect(snapshot.pausedUntil == -1)
+        #expect(snapshot.count == 0)
+    }
+}
+
+private final class Told: @unchecked Sendable {
+    private let lock = NSLock()
+    private var texts: [String] = []
+    var all: [String] { lock.withLock { texts } }
+    func add(_ text: String) { lock.withLock { texts.append(text) } }
+}

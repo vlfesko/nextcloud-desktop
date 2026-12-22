@@ -11,7 +11,71 @@ public extension FileProviderExtension {
     /// A key which is absent, or set to something which is not a boolean, means synchronization is not blocked. A malformed value must never be a reason to stop synchronizing.
     ///
     var blockSync: Bool {
-        config.blockSync ?? false
+        guard config.blockSync ?? false else {
+            return false
+        }
+
+        // A pause with an end is over once its time has come, whoever notices first.
+        let until = config.globalDefaults.double(forKey: Self.pausedUntilKey)
+
+        if until > 0, Date().timeIntervalSince1970 >= until {
+            resumeSync()
+            return false
+        }
+
+        return true
+    }
+
+    /// The time (seconds since 1970) until which synchronization is paused, beside `blockSync`; -1 for no end.
+    internal static let pausedUntilKey = "blockSyncUntil"
+
+    ///
+    /// Pauses synchronization until the given time, with no end for -1, and resumes it for nil.
+    ///
+    /// The pause is `blockSync` with an end beside it: it holds through a restart of the extension and ends by itself.
+    ///
+    func setSyncPausedUntil(_ timestamp: NSNumber?) {
+        guard let until = timestamp?.doubleValue, until < 0 || until > Date().timeIntervalSince1970 else {
+            logger.info("Synchronization is resumed on request.")
+            resumeSync()
+            return
+        }
+
+        logger.info("Synchronization is paused on request.", [.name: until < 0 ? "no end" : "\(Date(timeIntervalSince1970: until))"])
+        config.globalDefaults.set(until < 0 ? -1 : until, forKey: Self.pausedUntilKey)
+        config.globalDefaults.set(true, forKey: "blockSync")
+        transfers.setPausedUntil(until < 0 ? -1 : until)
+        scheduleResume(at: until)
+    }
+
+    /// After a start of the extension: tells the pause it finds to the app and waits for its end again.
+    internal func restorePause() {
+        guard blockSync else {
+            return
+        }
+
+        let until = config.globalDefaults.double(forKey: Self.pausedUntilKey)
+        transfers.setPausedUntil(until > 0 ? until : -1)
+        scheduleResume(at: until)
+    }
+
+    internal func resumeSync() {
+        config.globalDefaults.removeObject(forKey: Self.pausedUntilKey)
+        config.globalDefaults.removeObject(forKey: "blockSync")
+        transfers.setPausedUntil(0)
+    }
+
+    private func scheduleResume(at until: Double) {
+        guard until > 0 else {
+            return
+        }
+
+        // By the wall clock, so that a sleeping Mac does not stretch the pause.
+        let wait = max(until - Date().timeIntervalSince1970, 0) + 0.5
+        DispatchQueue.global().asyncAfter(wallDeadline: .now() + wait) { [weak self] in
+            // Reading it ends a pause whose time has come; a pause set anew since then stays.
+            _ = self?.blockSync
+        }
     }
 
     ///

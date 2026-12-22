@@ -42,6 +42,8 @@
 - (void)deletePasswordWithCompletionHandler:(void (^)(BOOL deleted))completionHandler;
 
 - (void)setIgnoreList:(NSArray<NSString *> *)ignoreList;
+/// Pauses synchronization until the given time (seconds since 1970), with no end for -1; resumes it for nil.
+- (void)setSyncPausedUntil:(nullable NSNumber *)timestamp;
 
 /**
  * @brief Process numeric WebDAV file IDs received from notify-push.
