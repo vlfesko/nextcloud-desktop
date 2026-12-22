@@ -1382,9 +1382,12 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
     }
 
     func testExcludingFromSyncIsOfferedOnlyWhereTheServerLetsDelete() {
-        func capabilities(permissions: String, fileName: String = "file.txt") -> NSFileProviderItemCapabilities {
-            var metadata = SendableItemMetadata(ocId: "macos-exclusion", fileName: fileName, account: Self.account)
+        func capabilities(
+            permissions: String, fileName: String = "file.txt", ocId: String = "macos-exclusion", trash: Bool = true, encrypted: Bool = false
+        ) -> NSFileProviderItemCapabilities {
+            var metadata = SendableItemMetadata(ocId: ocId, fileName: fileName, account: Self.account)
             metadata.permissions = permissions
+            metadata.e2eEncrypted = encrypted
             return Item(
                 metadata: metadata,
                 parentItemIdentifier: .rootContainer,
@@ -1392,7 +1395,7 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
                 remoteInterface: MockRemoteInterface(account: Self.account),
                 dbManager: Self.dbManager,
                 displayFileActions: false,
-                remoteSupportsTrash: true,
+                remoteSupportsTrash: trash,
                 log: FileProviderLogMock()
             ).capabilities
         }
@@ -1402,6 +1405,13 @@ final class ItemPropertyTests: NextcloudFileProviderKitTestCase {
         XCTAssertFalse(capabilities(permissions: "RGNVW").contains(.allowsExcludingFromSync))
         XCTAssertFalse(capabilities(permissions: "").contains(.allowsExcludingFromSync))
         XCTAssertFalse(capabilities(permissions: "RGDNVW", fileName: ".~lock.file.docx#").contains(.allowsExcludingFromSync))
+        // A share received from someone, a server without a trash, the root, the trash, an encrypted item.
+        XCTAssertFalse(capabilities(permissions: "SRGDNVW").contains(.allowsExcludingFromSync))
+        XCTAssertFalse(capabilities(permissions: "MRGDNVW").contains(.allowsExcludingFromSync))
+        XCTAssertFalse(capabilities(permissions: "RGDNVW", trash: false).contains(.allowsExcludingFromSync))
+        XCTAssertFalse(capabilities(permissions: "RGDNVW", ocId: NSFileProviderItemIdentifier.rootContainer.rawValue).contains(.allowsExcludingFromSync))
+        XCTAssertFalse(capabilities(permissions: "RGDNVW", ocId: NSFileProviderItemIdentifier.trashContainer.rawValue).contains(.allowsExcludingFromSync))
+        XCTAssertFalse(capabilities(permissions: "RGDNVW", encrypted: true).contains(.allowsExcludingFromSync))
     }
 
     func testItemShared() {

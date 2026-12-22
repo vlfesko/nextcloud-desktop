@@ -82,8 +82,14 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         // Finder's "Do not synchronize" (fork): the system first downloads the item with everything in it,
         // then calls `deleteItem`, which deletes it on the server as any deletion does. The item stays on this
         // Mac only, which is what the choice means here. Upstream does not offer it for that very reason. It is
-        // offered only where the server lets the item be deleted, so that the choice cannot fail half way.
-        if allowsModifications, permissions.contains("D"), !metadata.isPendingConflictCopy, !isLockFileName(filename) {
+        // offered only where that deletion is an ordinary one that the server's trash can undo: not for the root
+        // and the trash, not for an item already in the trash, not for a share received from someone (deleting it
+        // means leaving the share), not on a server without a trash, not while an upload of the item is unsettled.
+        let isContainer = itemIdentifier == .rootContainer || itemIdentifier == .trashContainer
+        let isReceived = permissions.contains("S") || permissions.contains("M")
+        let isUnsettled = metadata.isPendingConflictCopy || metadata.requiresUploadListing
+        if allowsModifications, permissions.contains("D"), remoteSupportsTrash, !isContainer, !isReceived, !isUnsettled,
+           !metadata.isTrashed, !metadata.e2eEncrypted, !isLockFileName(filename) {
             capabilities.insert(.allowsExcludingFromSync)
         }
 
