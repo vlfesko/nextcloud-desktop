@@ -44,6 +44,10 @@ public Q_SLOTS:
 
     void setIgnoreList() const;
 
+    //! Pauses synchronization of every file provider domain until the given time (seconds since 1970),
+    //! with no end for a negative value; resumes it for 0. The extension keeps the pause and ends it itself.
+    void setSyncPausedUntil(double timestamp) const;
+
 private Q_SLOTS:
     void slotAccountStateChanged(AccountState::State state) const;
     //! Reconnect and authenticate every domain whose extension stopped answering, as after a restart of fileproviderd.

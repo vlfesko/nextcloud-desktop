@@ -51,6 +51,19 @@ public:
      */
     void setLatestReceivedSyncStatus(const QString &userId, SyncResult::Status status);
 
+    /**
+     * @brief What a file provider domain last told about its transfers.
+     * @param domainIdentifier The file provider domain identifier.
+     * @return JSON of the extension's `TransferBoard.Snapshot`, empty when nothing was told yet.
+     */
+    [[nodiscard]] QString transfers(const QString &domainIdentifier) const;
+
+public Q_SLOTS:
+    /**
+     * @brief Keeps a transfers report of a file provider domain and tells the listeners.
+     */
+    void setTransfers(const QString &domainIdentifier, const QString &transfers);
+
 Q_SIGNALS:
     /**
      * @brief Emitted when a file provider extension reports its sync status.
@@ -147,12 +160,19 @@ Q_SIGNALS:
      */
     void insufficientQuotaSummary(const QString &domainIdentifier);
 
+    /**
+     * @brief Emitted when a file provider extension told what it transfers; about once a second while it does.
+     * @param domainIdentifier The file provider domain identifier of the account.
+     */
+    void transfersChanged(const QString &domainIdentifier);
+
 private:
     class MacImplementation;
     std::unique_ptr<MacImplementation> d;
 
     mutable QReadWriteLock _syncStatusLock;
     QHash<QString, SyncResult::Status> _latestReceivedSyncStatus;
+    QHash<QString, QString> _transfers; //!< By domain identifier; read and written on the main thread only.
 };
 
 } // namespace Mac

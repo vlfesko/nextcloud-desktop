@@ -32,6 +32,15 @@ a file or a folder, it makes macOS download the item with everything in it, then
 (to the server's trash) and stays on this Mac with the struck-through cloud. Other devices lose it. It is offered only
 where the server lets the item be deleted. An ignore file is the other tool: it works by name and deletes nothing.
 
+## What is being synchronized, and the pause
+
+The account popup of the menu bar icon begins with a "Synchronization" block: how many files are left, the upload and
+download speed, the time left, the first five files in transfer with their progress, and the items whose last attempt
+failed. It follows the extension once a second. Below it synchronization can be paused for 30 minutes, for an hour,
+until tomorrow (eight in the morning) or until resumed by hand. The pause is the extension's `blockSync` with an end
+beside it (`blockSyncUntil`); the extension keeps it through a restart and ends it by itself, also when the app is not
+running. Transfers already running when the pause begins are finished.
+
 ## Parts
 
 - **Client**: `shell_integration/MacOSX/NextcloudFileProviderKit`, mostly `MacAttributes.swift`,

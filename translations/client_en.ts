@@ -8613,4 +8613,23 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <translation type="unfinished"></translation>
     </message>
 </context>
+<context>
+    <name>MacCloudStatus</name>
+    <message numerus="yes">
+        <source>%n file(s) waiting</source>
+        <translation><numerusform>%n file waiting</numerusform><numerusform>%n files waiting</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Synchronizing %n file(s)</source>
+        <translation><numerusform>Synchronizing %n file</numerusform><numerusform>Synchronizing %n files</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s) not synchronized</source>
+        <translation><numerusform>%n item not synchronized</numerusform><numerusform>%n items not synchronized</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>and %n more</source>
+        <translation><numerusform>and %n more</numerusform><numerusform>and %n more</numerusform></translation>
+    </message>
+</context>
 </TS>

@@ -11,6 +11,7 @@
 #import "ncsectionheaderrow.h"
 #import "ncspacerview.h"
 #import "ncstaticinforow.h"
+#import "nctransfersview.h"
 #import "nctraypopup.h"
 #import "trayaccountpopupimageutils.h"
 #import "trayaccountpopupmetrics.h"
@@ -20,6 +21,8 @@
 #include "tray/trayaccountappsmodel.h"
 #include "tray/trayaccountmenupolicy.h"
 #include "tray/usermodel.h"
+#include "account.h"
+#include "accountstate.h"
 
 #include <QCoreApplication>
 #include <QVariantList>
@@ -302,6 +305,23 @@ static NSView *compactAccountActionsSeparator()
     const auto appsEnabled = appsModel->rowCount() > 0;
     const auto assistantEnabled = model->data(userModelIndex, OCC::UserModel::AssistantEnabledRole).toBool();
     addOwnedArrangedSubview(_stack, [[NCSpacerView alloc] initWithHeight:kActionVerticalPadding width:kAccountActionsPopupWidth]);
+    // What is being synchronized right now, and the pause: only for an account kept by the file provider.
+    const auto shownUser = model->user(userIndex);
+    const auto shownAccount = shownUser && shownUser->accountState() ? shownUser->accountState()->account() : OCC::AccountPtr{};
+    const auto domainIdentifier = shownAccount ? shownAccount->fileProviderDomainIdentifier() : QString();
+    if (!domainIdentifier.isEmpty()) {
+        addOwnedArrangedSubview(_stack, [[NCTransfersView alloc] initWithWidth:kAccountActionsPopupWidth
+                                                              domainIdentifier:domainIdentifier.toNSString()
+                                                                   hoverAction:^(NSView *) {
+            [weakSelf hideAppsPopup];
+        } onResize:^{
+            NCAccountActionsPopup *popup = weakSelf;
+            if (popup && [popup isVisible]) {
+                [popup resizeToFitPreservingTopEdge:YES topEdge:NSMaxY(popup.frame)];
+            }
+        }]);
+        [_stack addArrangedSubview:accountActionsSeparator()];
+    }
     if (serverHasUserStatus) {
         const auto status = model->data(userModelIndex, OCC::UserModel::StatusRole).value<OCC::UserStatus::OnlineStatus>();
         const auto statusMessage = model->data(userModelIndex, OCC::UserModel::StatusMessageRole).toString();

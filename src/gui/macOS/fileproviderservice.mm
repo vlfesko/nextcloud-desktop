@@ -187,6 +187,18 @@ Q_LOGGING_CATEGORY(lcMacFileProviderService, "nextcloud.gui.macfileproviderservi
                               Q_ARG(QString, qDomainIdentifier));
 }
 
+- (void)reportTransfers:(NSString *)transfers forDomainIdentifier:(NSString *)domainIdentifier
+{
+    if (!_service) {
+        return;
+    }
+
+    // This arrives on an XPC queue; the service keeps and announces it on the main thread.
+    QMetaObject::invokeMethod(_service, "setTransfers", Qt::QueuedConnection,
+                              Q_ARG(QString, QString::fromNSString(domainIdentifier)),
+                              Q_ARG(QString, QString::fromNSString(transfers)));
+}
+
 - (void)reportSyncStatus:(NSString *)status forDomainIdentifier:(NSString *)domainIdentifier
 {
     const auto statusString = QString::fromNSString(status);
@@ -294,6 +306,17 @@ SyncResult::Status FileProviderService::latestReceivedSyncStatusForAccount(const
     Q_ASSERT(account);
     QReadLocker locker(&_syncStatusLock);
     return _latestReceivedSyncStatus.value(account->userIdAtHostWithPort(), SyncResult::Undefined);
+}
+
+QString FileProviderService::transfers(const QString &domainIdentifier) const
+{
+    return _transfers.value(domainIdentifier);
+}
+
+void FileProviderService::setTransfers(const QString &domainIdentifier, const QString &transfers)
+{
+    _transfers.insert(domainIdentifier, transfers);
+    Q_EMIT transfersChanged(domainIdentifier);
 }
 
 void FileProviderService::setLatestReceivedSyncStatus(const QString &userId, SyncResult::Status status)

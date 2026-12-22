@@ -7989,6 +7989,10 @@ Server replied with error: %2</source>
 <context>
     <name>TrayFoldersMenuButton</name>
     <message>
+        <source>Reveal in Finder</source>
+        <translation>Показати у Finder</translation>
+    </message>
+    <message>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="737"/>
         <location filename="../src/gui/trayaccountpopup_qt.cpp" line="790"/>
         <source>Local folder</source>
@@ -8721,6 +8725,81 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <location filename="../src/gui/guiutility.cpp" line="160"/>
         <source>Stay safe</source>
         <translation>Бережіть себе</translation>
+    </message>
+</context>
+<context>
+    <name>MacCloudStatus</name>
+    <message>
+        <source>Synchronization</source>
+        <translation>Синхронізація</translation>
+    </message>
+    <message>
+        <source>%1/s</source>
+        <translation>%1/с</translation>
+    </message>
+    <message>
+        <source>Synchronization is paused</source>
+        <translation>Синхронізацію призупинено</translation>
+    </message>
+    <message>
+        <source>Synchronization is paused until %1</source>
+        <translation>Синхронізацію призупинено до %1</translation>
+    </message>
+    <message>
+        <source>about %1 left</source>
+        <translation>лишилося близько %1</translation>
+    </message>
+    <message>
+        <source>Everything is synchronized</source>
+        <translation>Усе синхронізовано</translation>
+    </message>
+    <message>
+        <source>%1 % of %2</source>
+        <translation>%1 % із %2</translation>
+    </message>
+    <message>
+        <source>Not synchronized: %1</source>
+        <translation>Не синхронізовано: %1</translation>
+    </message>
+    <message>
+        <source>Resume synchronization</source>
+        <translation>Відновити синхронізацію</translation>
+    </message>
+    <message>
+        <source>Pause synchronization…</source>
+        <translation>Призупинити синхронізацію…</translation>
+    </message>
+    <message>
+        <source>Pause for 30 minutes</source>
+        <translation>На 30 хвилин</translation>
+    </message>
+    <message>
+        <source>Pause for 1 hour</source>
+        <translation>На 1 годину</translation>
+    </message>
+    <message>
+        <source>Pause until tomorrow</source>
+        <translation>До завтра</translation>
+    </message>
+    <message>
+        <source>Pause until I resume</source>
+        <translation>Безстроково</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n file(s) waiting</source>
+        <translation><numerusform>%n файл чекає</numerusform><numerusform>%n файли чекають</numerusform><numerusform>%n файлів чекають</numerusform><numerusform>%n файлу чекають</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>Synchronizing %n file(s)</source>
+        <translation><numerusform>Синхронізується %n файл</numerusform><numerusform>Синхронізуються %n файли</numerusform><numerusform>Синхронізуються %n файлів</numerusform><numerusform>Синхронізуються %n файлу</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s) not synchronized</source>
+        <translation><numerusform>%n об'єкт не синхронізовано</numerusform><numerusform>%n об'єкти не синхронізовано</numerusform><numerusform>%n об'єктів не синхронізовано</numerusform><numerusform>%n об'єкта не синхронізовано</numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <source>and %n more</source>
+        <translation><numerusform>і ще %n</numerusform><numerusform>і ще %n</numerusform><numerusform>і ще %n</numerusform><numerusform>і ще %n</numerusform></translation>
     </message>
 </context>
 </TS>

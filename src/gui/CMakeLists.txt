@@ -348,6 +348,8 @@ IF( APPLE )
         macOS/trayaccountpopup/ncappspopup.mm
         macOS/trayaccountpopup/ncnotificationactionspopup.h
         macOS/trayaccountpopup/ncnotificationactionspopup.mm
+        macOS/trayaccountpopup/nctransfersview.h
+        macOS/trayaccountpopup/nctransfersview.mm
         macOS/trayaccountpopup/ncaccountactionspopup.h
         macOS/trayaccountpopup/ncaccountactionspopup.mm
         macOS/trayaccountpopup/nctraypopup.h
@@ -399,6 +401,7 @@ IF( APPLE )
         macOS/trayaccountpopup/ncspacerview.mm
         macOS/trayaccountpopup/ncappspopup.mm
         macOS/trayaccountpopup/ncnotificationactionspopup.mm
+        macOS/trayaccountpopup/nctransfersview.mm
         macOS/trayaccountpopup/ncaccountactionspopup.mm
         macOS/trayaccountpopup/nctraypopup.mm
         macOS/trayaccountpopup/trayaccountpopup_mac.mm

@@ -336,6 +336,18 @@ bool FileProviderXPC::processFileIdsChanged(const QString &fileProviderDomainIde
     return processed;
 }
 
+void FileProviderXPC::setSyncPausedUntil(const double timestamp) const
+{
+    NSNumber *const until = timestamp == 0 ? nil : @(timestamp < 0 ? -1.0 : timestamp);
+
+    for (const auto &fileProviderDomainIdentifier : _clientCommConnections.keys()) {
+        qCInfo(lcFileProviderXPC) << "Setting the pause of file provider domain" << fileProviderDomainIdentifier << "to" << timestamp;
+        const auto clientCommConnection = _clientCommConnections.value(fileProviderDomainIdentifier);
+        const auto service = (__bridge NSObject<ClientCommunicationProtocol> *)clientCommConnection.clientCommunicationService;
+        [service setSyncPausedUntil:until];
+    }
+}
+
 void FileProviderXPC::setIgnoreList() const
 {
     ExcludedFiles ignoreList;
