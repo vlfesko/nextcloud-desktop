@@ -69,6 +69,27 @@ final class PackageContentsVisibilityTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(items.map(\.itemIdentifier.rawValue), ["package"])
     }
 
+    /// Asked for an item it was told is gone, the system must hear the same again.
+    func testNothingInsideAPackageIsAnItemWhenAskedFor() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        dbManager.addItemMetadata(row("package", "Report.rtfd", directory: true))
+        dbManager.addItemMetadata(row("inner-file", "TXT.rtf", in: "Report.rtfd"))
+        let manager = try XCTUnwrap(dbManager)
+        func resolve(_ identifier: String) async throws -> Item {
+            try await Item.resolveStoredItem(identifier: .init(identifier), account: Self.account, remoteInterface: remoteInterface, dbManager: manager, includeDeleted: false, log: FileProviderLogMock())
+        }
+
+        let package = try await resolve("package")
+        XCTAssertEqual(package.filename, "Report.rtfd")
+
+        do {
+            _ = try await resolve("inner-file")
+            XCTFail("The system would try to create the file inside the package.")
+        } catch {
+            XCTAssertEqual((error as NSError).code, NSFileProviderError.noSuchItem.rawValue)
+        }
+    }
+
     /// A change inside a package reaches the system as a deletion, so an item the system knew before it moved into the package does not stay at its old place.
     func testChangeBatchReportsChangesInsideAPackageAsDeletions() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)

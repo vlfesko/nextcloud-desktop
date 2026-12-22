@@ -651,6 +651,11 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
             throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier)
         }
 
+        // The system knows a package as one item. Told of something inside it, it tries to create that in the package without end.
+        guard includeDeleted || !dbManager.insidePackageTest()(metadata) else {
+            throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier)
+        }
+
         let parentItemIdentifier: NSFileProviderItemIdentifier? = if metadata.isTrashed {
             .trashContainer
         } else {
