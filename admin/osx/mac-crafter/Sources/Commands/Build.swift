@@ -434,12 +434,14 @@ struct Build: AsyncParsableCommand {
                 .appendingPathComponent("MacOSX")
                 .appendingPathComponent(selectedBuildType)
 
-            guard fm.fileExists(atPath: shellIntegrationBuildDir.path) else {
+            // Only the copy is skipped: the signing and the final product still follow.
+            let hasShellIntegrationBuildDir = fm.fileExists(atPath: shellIntegrationBuildDir.path)
+
+            if hasShellIntegrationBuildDir == false {
                 Log.info("Shell integration build directory not found, skipping extension dSYM copy: \(shellIntegrationBuildDir.path)")
-                return
             }
 
-            let entries = try fm.contentsOfDirectory(at: shellIntegrationBuildDir, includingPropertiesForKeys: [.isDirectoryKey])
+            let entries = hasShellIntegrationBuildDir ? try fm.contentsOfDirectory(at: shellIntegrationBuildDir, includingPropertiesForKeys: [.isDirectoryKey]) : []
             let dSYMBundles = entries.filter { $0.pathExtension.lowercased() == "dsym" }
 
             for dSYM in dSYMBundles {
