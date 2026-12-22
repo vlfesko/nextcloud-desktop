@@ -1723,6 +1723,18 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(proxy.captured.first?.reason, ItemExclusionReporter.reasonText(for: .bundleWithUnsupportedEntry("Icon\r")))
     }
 
+    /// A file in a new package which is larger than a chunk, under an identifier as long as a real server's.
+    func testCreateBundleUploadsLargeFilesInChunks() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let bundleUrl = try LocalBundleFixture.make(named: "test.key")
+
+        let (_, error) = await Item.create(basedOn: bundleTemplate(named: "test.key", remoteInterface: remoteInterface), contents: bundleUrl, account: Self.account, remoteInterface: remoteInterface, forcedChunkSize: 2, progress: Progress(), dbManager: Self.dbManager, log: FileProviderLogMock())
+
+        XCTAssertNil(error)
+        XCTAssertGreaterThan(remoteInterface.chunkUploadOperationCount, 0)
+        XCTAssertEqual(rootItem.children.first?.children.first { $0.name == "Index.zip" }?.data, Data("index".utf8))
+    }
+
     func testCreateFolderRecordsTags() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let template = MockFileProviderItem(identifier: .init("folder-template"), filename: "Folder", contentType: .folder)
@@ -2043,6 +2055,7 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertNil(item)
         XCTAssertEqual((error as NSError?)?.code, NSFileProviderError.filenameCollision.rawValue)
         XCTAssertTrue(try XCTUnwrap(rootItem.children.first { $0.name == "test.key" }).children.contains { $0.name == "theirs.txt" })
+        XCTAssertEqual(Self.dbManager.unfinishedBundleIds(), [], "The other client's package must not stay hidden.")
     }
 
     /// A deleted row at the path of a new bundle is never resumed into.

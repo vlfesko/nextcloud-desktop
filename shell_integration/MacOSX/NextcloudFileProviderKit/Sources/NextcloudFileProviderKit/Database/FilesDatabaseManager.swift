@@ -2256,6 +2256,20 @@ public final class FilesDatabaseManager: Sendable {
         }
     }
 
+    /// The bundles this client started to create on the server and has not finished.
+    ///
+    /// The system still holds each as a new item of its own. Told of the server's half, it would put that in place of the whole local one and give the local one a number.
+    ///
+    /// - Returns: `nil` when the database cannot be read. Nothing may be reported then.
+    func unfinishedBundleIds() -> Set<String>? {
+        read("Could not read the bundles which are not finished.") { db in
+            try Set(BundleSyncBaseRecord
+                .filter(Column("path") == "" && Column("etag") == "")
+                .select(Column("ocId"), as: String.self)
+                .fetchAll(db))
+        }
+    }
+
     /// Whether the folder is a bundle or package which is transferred as one unit, so the system knows it as one item, like ``insidePackageTest()``.
     func isPackage(_ metadata: SendableItemMetadata) -> Bool {
         metadata.directory && Self.isPackageForTheSystem(metadata)

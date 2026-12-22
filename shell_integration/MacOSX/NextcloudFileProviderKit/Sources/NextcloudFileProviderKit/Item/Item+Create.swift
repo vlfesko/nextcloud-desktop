@@ -126,6 +126,14 @@ public extension Item {
         // view, so set `visitedDirectory` to keep future change scans covering it
         // (nextcloud/desktop#9688, #10681).
         directory.visitedDirectory = true
+
+        // Marked as unfinished before its row exists, so no enumeration in between reports the empty server half.
+        if attributes.package == true {
+            guard dbManager.setBundleSyncBaseEntry(ocId: directory.ocId, path: "", entry: ("", true, 0, 0), durability: .full) else {
+                return (nil, NSFileProviderError(.cannotSynchronize))
+            }
+        }
+
         dbManager.addItemMetadata(directory)
 
         let displayFileActions = await Item.typeHasApplicableContextMenuItems(account: account, remoteInterface: remoteInterface, candidate: directory.contentType)

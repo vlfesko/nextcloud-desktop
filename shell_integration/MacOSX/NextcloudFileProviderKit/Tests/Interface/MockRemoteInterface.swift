@@ -1220,6 +1220,11 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         chunksDirectory: URL?,
         failure: UploadFailure?
     ) {
+        // The server refuses a longer name of an upload folder.
+        guard remoteChunkStoreFolderName.utf8.count <= 250 else {
+            return (account.ncKitAccount, nil, nil, .other(NKError(errorCode: -9996, errorDescription: "Create folder error")))
+        }
+
         chunkUploadOperationCount += 1
         lastChunkedUploadOverwrite = overwrite
         lastChunkedUploadDestinationEtag = destinationEtag

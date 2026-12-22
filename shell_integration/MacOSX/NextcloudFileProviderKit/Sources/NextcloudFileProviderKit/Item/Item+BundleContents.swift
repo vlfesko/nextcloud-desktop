@@ -122,6 +122,9 @@ extension Item {
     /// The longest entry name in bytes the server accepts.
     private static let maximumNameBytes = 250
 
+    /// Enough to tell the files of one bundle apart.
+    private static let uploadIdentifierDigestBytes = 8
+
     /// How far the server's date of a file may be from the local one for the file to count as this client's own write, since the server keeps whole seconds.
     private static let ownWriteDateTolerance: TimeInterval = 1
 
@@ -225,10 +228,6 @@ extension Item {
                 remoteSupportsTrash: remoteInterface.supportsTrash(account: account),
                 log: log
             )
-        } else if let createdItem {
-            guard dbManager.setBundleSyncBaseEntry(ocId: createdItem.metadata.ocId, path: "", entry: ("", true, 0, 0), durability: .full) else {
-                return (nil, NSFileProviderError(.cannotSynchronize))
-            }
         }
 
         if let folder = rootItem, folder.metadata.macAttributes.package != true {
@@ -259,6 +258,13 @@ extension Item {
 
         guard !conflict else {
             logger.info("Not completing a new bundle whose server folder was changed by someone else.", [.item: rootItem.itemIdentifier, .name: itemTemplate.filename])
+            // The server's package is not this client's any more. Without the mark the system hears of it, and gives the local one another name.
+            dbManager.replaceBundleSyncBase(ocId: rootItem.metadata.ocId, entries: [:])
+
+            if let row = dbManager.itemMetadata(ocId: rootItem.metadata.ocId) {
+                dbManager.addItemMetadata(row)
+            }
+
             return (nil, NSFileProviderError(.filenameCollision))
         }
 
@@ -759,8 +765,9 @@ extension Item {
             NKRequestOptions(customHeader: existingEntry(key).map { ["If-Match": "\"\($0.etag)\""] } ?? ["If-None-Match": "*"], queue: .global(qos: .utility))
         }
 
+        // It becomes part of the name of an upload folder, doubled in hexadecimal, and the server refuses a name over 250 bytes.
         func uploadIdentifier(_ key: String) -> String {
-            existingEntry(key)?.ocId ?? ocId + "/" + SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+            existingEntry(key)?.ocId ?? ocId + "/" + SHA256.hash(data: Data(key.utf8)).prefix(Self.uploadIdentifierDigestBytes).map { String(format: "%02x", $0) }.joined()
         }
 
         var stagingFolders: [String: String] = [:]
@@ -1036,7 +1043,11 @@ extension Item {
             log: logger.log
         )
 
-        dbManager.setBundleSyncBaseEntry(ocId: ocId, path: "", entry: (String(data: item.itemVersion.contentVersion, encoding: .utf8) ?? "", true, FilesDatabaseManager.bundleBaseTrusted, 0), durability: .full)
+        // Without it the bundle would count as unfinished and stay hidden from the system.
+        guard dbManager.setBundleSyncBaseEntry(ocId: ocId, path: "", entry: (String(data: item.itemVersion.contentVersion, encoding: .utf8) ?? "", true, FilesDatabaseManager.bundleBaseTrusted, 0), durability: .full) else {
+            return (nil, false, NSFileProviderError(.cannotSynchronize))
+        }
+
         finished = true
         return (item, false, nil)
     }

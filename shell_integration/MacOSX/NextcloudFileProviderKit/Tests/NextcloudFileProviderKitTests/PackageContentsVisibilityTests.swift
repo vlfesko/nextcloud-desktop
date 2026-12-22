@@ -90,6 +90,24 @@ final class PackageContentsVisibilityTests: NextcloudFileProviderKitTestCase {
         }
     }
 
+    /// Told of the server's half of a package it is still handing over, the system puts that half in place of the whole local one.
+    func testAPackageWhoseCreationIsNotFinishedIsNotReported() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let package = row("package", "Project.rtfd", directory: true)
+        dbManager.addItemMetadata(package)
+        dbManager.setBundleSyncBaseEntry(ocId: "package", path: "", entry: ("", true, 0, 0))
+        func reported() async throws -> [String] {
+            try await [package].toFileProviderItems(account: Self.account, remoteInterface: remoteInterface, dbManager: dbManager, log: FileProviderLogMock()).map(\.itemIdentifier.rawValue)
+        }
+
+        let before = try await reported()
+        recordBundle("package")
+        let after = try await reported()
+
+        XCTAssertEqual(before, [])
+        XCTAssertEqual(after, ["package"])
+    }
+
     /// A change inside a package reaches the system as a deletion, so an item the system knew before it moved into the package does not stay at its old place.
     func testChangeBatchReportsChangesInsideAPackageAsDeletions() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)

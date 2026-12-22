@@ -652,8 +652,14 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         }
 
         // The system knows a package as one item. Told of something inside it, it tries to create that in the package without end.
-        guard includeDeleted || !dbManager.insidePackageTest()(metadata) else {
-            throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier)
+        if !includeDeleted {
+            guard let unfinishedBundleIds = dbManager.unfinishedBundleIds() else {
+                throw NSFileProviderError(.cannotSynchronize)
+            }
+
+            guard !dbManager.insidePackageTest()(metadata), !unfinishedBundleIds.contains(metadata.ocId) else {
+                throw NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier)
+            }
         }
 
         let parentItemIdentifier: NSFileProviderItemIdentifier? = if metadata.isTrashed {

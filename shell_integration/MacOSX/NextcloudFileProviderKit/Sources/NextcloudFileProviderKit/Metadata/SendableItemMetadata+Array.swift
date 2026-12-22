@@ -1,6 +1,7 @@
 //  SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
 //  SPDX-License-Identifier: LGPL-3.0-or-later
 
+import FileProvider
 import Foundation
 
 extension [SendableItemMetadata] {
@@ -13,6 +14,10 @@ extension [SendableItemMetadata] {
         let remoteSupportsTrash = await remoteInterface.supportsTrash(account: account)
         let allFilters = await Item.getContextMenuItemTypeFilters(account: account, remoteInterface: remoteInterface)
         let isInsidePackage = isInsidePackage ?? dbManager.insidePackageTest()
+
+        guard let unfinishedBundleIds = dbManager.unfinishedBundleIds() else {
+            throw NSFileProviderError(.cannotSynchronize)
+        }
 
         return try await concurrentChunkedCompactMap { (itemMetadata: SendableItemMetadata) -> Item? in
             guard !itemMetadata.ocId.isEmpty else {
@@ -33,6 +38,12 @@ extension [SendableItemMetadata] {
             // The parked folder above the row is or will be reported deleted, and the row is enumerated again once a listing has placed it.
             guard !itemMetadata.isAtHoldingPath else {
                 logger.debug("Skipping metadata below a parked folder in enumeration.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
+                return nil
+            }
+
+            // The system holds the whole local package, and its creation will answer with this item.
+            guard !unfinishedBundleIds.contains(itemMetadata.ocId) else {
+                logger.debug("Skipping a package this client has not finished creating in enumeration.", [.item: itemMetadata.ocId, .name: itemMetadata.fileName])
                 return nil
             }
 
