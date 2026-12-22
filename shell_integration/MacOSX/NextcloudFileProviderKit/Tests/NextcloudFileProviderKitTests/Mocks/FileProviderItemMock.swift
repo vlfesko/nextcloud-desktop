@@ -24,8 +24,10 @@ final class MockFileProviderItem: NSObject, NSFileProviderItemProtocol {
         self.symlinkTargetPath = symlinkTargetPath
     }
 
+    var parent = NSFileProviderItemIdentifier.rootContainer
+
     var parentItemIdentifier: NSFileProviderItemIdentifier {
-        .rootContainer
+        parent
     }
 
     var capabilities: NSFileProviderItemCapabilities {

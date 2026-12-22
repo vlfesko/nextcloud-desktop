@@ -69,6 +69,9 @@ import OSLog
     var ncAccount: Account?
     var dbManager: FilesDatabaseManager?
     var ignoredFiles: IgnoredFilesMatcher?
+
+    /// The ignore files in the folders of the account, `.mcignore` and `.sync-exclude.lst`.
+    var folderRules: FolderIgnoreRules?
     lazy var ncKitBackground = NKBackground(nkCommonInstance: ncKit.nkCommonInstance)
 
     var syncActions = Set<UUID>()
@@ -415,11 +418,14 @@ import OSLog
                 account: ncAccount,
                 remoteInterface: ncKit,
                 ignoredFiles: ignoredFiles,
+                folderRules: folderRules,
                 progress: progress,
                 dbManager: dbManager,
                 appProxy: app,
                 log: log
             )
+
+            ignoreRulesChanged(with: itemTemplate.filename)
 
             if let fileProviderError = error as? NSFileProviderError, fileProviderError.code == .excludedFromSync {
                 removeSyncAction(actionId)
@@ -525,6 +531,7 @@ import OSLog
             )
 
             completeSyncAction(actionId, error: error)
+            ignoreRulesChanged(with: existingItem.filename, item.filename)
 
             let stillPendingFields = Self.pendingConflictCopyLocationFields(
                 changedFields: changedFields,
@@ -548,6 +555,27 @@ import OSLog
         }
 
         return progress
+    }
+
+    ///
+    /// After a change of an ignore file, has the system offer again what it kept on this Mac, and what it will now keep.
+    ///
+    /// - Parameter names: The names of the items which changed. Nothing happens unless one is an ignore file.
+    ///
+    func ignoreRulesChanged(with names: String...) {
+        guard names.contains(where: FolderIgnoreRules.isRuleFile) else {
+            return
+        }
+
+        Task { [folderRules, domain, logger] in
+            await folderRules?.forget()
+
+            do {
+                try await NSFileProviderManager(for: domain)?.signalErrorResolved(NSFileProviderError(.excludedFromSync))
+            } catch {
+                logger.error("Could not ask the system to offer the excluded items again.", [.error: error])
+            }
+        }
     }
 
     /// The attributes still to be applied when the server took the new item but not them.
@@ -652,6 +680,7 @@ import OSLog
 
             logger.debug("Found item for identifier.", [.item: identifier, .name: item.filename])
             let error = await item.delete(domain: domain, progress: progress, ignoredFiles: ignoredFiles, dbManager: dbManager)
+            ignoreRulesChanged(with: item.filename)
 
             if error != nil {
                 insertErrorAction(actionId)
@@ -1080,6 +1109,9 @@ import OSLog
                 logger: logger
             )
             dbManager = databaseManager
+            folderRules = FolderIgnoreRules(account: account, remoteInterface: ncKit, dbManager: databaseManager, localRoot: { [domain] in
+                try? await NSFileProviderManager(for: domain)?.getUserVisibleURL(for: .rootContainer)
+            }, log: log)
             setupLock.withLock {
                 if generation == setupGeneration {
                     createUploadJournalCleanup.setDatabase(databaseManager)

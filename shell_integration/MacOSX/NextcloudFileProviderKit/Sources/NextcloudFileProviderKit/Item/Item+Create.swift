@@ -339,6 +339,7 @@ public extension Item {
         account: Account,
         remoteInterface: RemoteInterface,
         ignoredFiles: IgnoredFilesMatcher? = nil,
+        folderRules: FolderIgnoreRules? = nil,
         forcedChunkSize: Int? = nil,
         progress: Progress,
         dbManager: FilesDatabaseManager,
@@ -409,7 +410,16 @@ public extension Item {
 
         let itemTemplateIsFolder = itemTemplate.contentType?.conforms(to: .directory) ?? false
         let relativePath = parentItemRelativePath + "/" + itemTemplate.filename
-        let isOnIgnoreList = ignoredFiles?.isExcluded(relativePath) ?? false
+        var isOnIgnoreList = ignoredFiles?.isExcluded(relativePath) ?? false
+
+        if !isOnIgnoreList, let folderRules {
+            do {
+                isOnIgnoreList = try await folderRules.isIgnored(relativePath: relativePath, isDirectory: itemTemplateIsFolder)
+            } catch {
+                // Uploaded without its folder's rules, the item could not be taken back.
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
+        }
         let refusalInParkedFolder = { () -> (Item?, Error?) in
             logger.info("Not creating an item in a folder that waits to be placed again by a listing.", [.item: itemTemplate.itemIdentifier, .name: itemTemplate.filename])
             return (nil, NSFileProviderError(.cannotSynchronize))

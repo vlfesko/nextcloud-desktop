@@ -191,6 +191,13 @@ extension Enumerator {
         remoteInterface: RemoteInterface,
         dbManager: FilesDatabaseManager
     ) {
+        // Another Mac changed the rules: the system offers again what it kept on this one.
+        if let domain, (updated + deleted).contains(where: { FolderIgnoreRules.isRuleFile($0.fileName) }) {
+            Task {
+                try? await NSFileProviderManager(for: domain)?.signalErrorResolved(NSFileProviderError(.excludedFromSync))
+            }
+        }
+
         let atStoredLocations = dbManager.atStoredLocations(updated)
         // What lies inside a package is no item of the system, so a change there is reported as a deletion: the system may know the item from before it moved into the package, and deleting an item the system does not know has no effect.
         let isInsidePackage = dbManager.insidePackageTest()

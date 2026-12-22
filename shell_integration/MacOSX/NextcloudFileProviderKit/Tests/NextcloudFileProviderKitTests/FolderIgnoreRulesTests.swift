@@ -1,0 +1,140 @@
+//  SPDX-FileCopyrightText: 2026 Volodymyr Fesko
+//  SPDX-License-Identifier: LGPL-3.0-or-later
+
+@preconcurrency import FileProvider
+import Foundation
+@testable import NextcloudFileProviderKit
+import NextcloudFileProviderKitMocks
+import NextcloudKit
+import TestInterface
+import XCTest
+
+final class FolderIgnoreRulesTests: NextcloudFileProviderKitTestCase {
+    static let account = Account(user: "testUser", id: "testUserId", serverUrl: "https://mock.nc.com", password: "abcd")
+
+    var rootItem: MockRemoteItem!
+    var dbManager: FilesDatabaseManager!
+    var localRoot: URL!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        rootItem = MockRemoteItem.rootItem(account: Self.account)
+        dbManager = try FilesDatabaseManager(account: Self.account, databaseDirectory: makeDatabaseDirectory(), fileProviderDomainIdentifier: NSFileProviderDomainIdentifier("test"), log: FileProviderLogMock())
+        localRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: localRoot.appendingPathComponent("project/app"), withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: localRoot)
+        super.tearDown()
+    }
+
+    private func rules(_ remoteInterface: MockRemoteInterface, local: Bool = true) -> FolderIgnoreRules {
+        let root = local ? localRoot : nil
+        return FolderIgnoreRules(account: Self.account, remoteInterface: remoteInterface, dbManager: dbManager, localRoot: { root }, log: FileProviderLogMock())
+    }
+
+    private func write(_ text: String, to path: String) throws {
+        try Data(text.utf8).write(to: localRoot.appendingPathComponent(path))
+    }
+
+    /// A project copied in whole: its rule file is on disk before the extension has heard of it.
+    func testRulesOnDiskApplyToTheirFolderAndBelow() async throws {
+        try write("node_modules\n*.log\n!keep.log\n", to: "project/.mcignore")
+        try write("!debug.log\n", to: "project/app/.mcignore")
+        let rules = rules(MockRemoteInterface(account: Self.account, rootItem: rootItem))
+
+        for (path, isDirectory, expected) in [
+            ("project/node_modules", true, true),
+            ("project/app/node_modules/pako/index.js", false, true),
+            ("project/a.log", false, true),
+            ("project/keep.log", false, false),
+            ("project/app/debug.log", false, false),
+            ("project/src/main.ts", false, false),
+            ("node_modules", true, false),
+            ("project/.mcignore", false, false),
+            ("project/app/.sync-exclude.lst", false, false)
+        ] {
+            let ignored = try await rules.isIgnored(relativePath: path, isDirectory: isDirectory)
+            XCTAssertEqual(ignored, expected, path)
+        }
+    }
+
+    func testTheListFormatIsReadToo() async throws {
+        try write("*.tmp\nbuild\n", to: "project/.sync-exclude.lst")
+        let rules = rules(MockRemoteInterface(account: Self.account, rootItem: rootItem))
+
+        for (path, expected) in [("project/a.tmp", true), ("project/app/build/out.o", true), ("project/app/main.c", false), ("other/a.tmp", false)] {
+            let ignored = try await rules.isIgnored(relativePath: path, isDirectory: false)
+            XCTAssertEqual(ignored, expected, path)
+        }
+    }
+
+    /// A rule file another Mac made: known from a listing, its contents on the server.
+    private func addRemoteRuleFile(_ text: String) -> MockRemoteItem {
+        let folder = MockRemoteItem(identifier: "project-id", name: "project", remotePath: Self.account.davFilesUrl + "/project", directory: true, account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        let file = MockRemoteItem(identifier: "rules-id", versionIdentifier: "v1", name: ".mcignore", remotePath: folder.remotePath + "/.mcignore", data: Data(text.utf8), account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        folder.parent = rootItem
+        rootItem.children.append(folder)
+        file.parent = folder
+        folder.children.append(file)
+        dbManager.addItemMetadata(folder.toItemMetadata(account: Self.account))
+        dbManager.addItemMetadata(file.toItemMetadata(account: Self.account))
+        return file
+    }
+
+    func testRulesFromTheServerAreFetchedOnceForAVersion() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let file = addRemoteRuleFile("dist/\n")
+        let rules = rules(remoteInterface, local: false)
+
+        let first = try await rules.isIgnored(relativePath: "project/dist", isDirectory: true)
+        await rules.forget()
+        let second = try await rules.isIgnored(relativePath: "project/dist/app.js", isDirectory: false)
+        XCTAssertTrue(first)
+        XCTAssertTrue(second)
+        XCTAssertEqual(remoteInterface.downloadOperationCount, 1)
+
+        file.data = Data("other/\n".utf8)
+        file.versionIdentifier = "v2"
+        dbManager.addItemMetadata(file.toItemMetadata(account: Self.account))
+        await rules.forget()
+        let afterChange = try await rules.isIgnored(relativePath: "project/dist", isDirectory: true)
+        XCTAssertFalse(afterChange)
+        XCTAssertEqual(remoteInterface.downloadOperationCount, 2)
+    }
+
+    /// Rules which exist but cannot be read must hold the item back, not let it through.
+    func testUnreadableRulesHoldTheItemBack() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        _ = addRemoteRuleFile("dist/\n")
+        remoteInterface.downloadError = NKError(statusCode: 503, fallbackDescription: "Unavailable")
+        let rules = rules(remoteInterface, local: false)
+
+        do {
+            _ = try await rules.isIgnored(relativePath: "project/dist", isDirectory: true)
+            XCTFail("The item would be uploaded without its rules.")
+        } catch {}
+
+        let template = MockFileProviderItem(identifier: .init("new"), filename: "dist", contentType: .folder)
+        template.parent = .init("project-id")
+        let (item, error) = await Item.create(basedOn: template, contents: nil, account: Self.account, remoteInterface: remoteInterface, folderRules: rules, progress: Progress(), dbManager: dbManager, log: FileProviderLogMock())
+        XCTAssertNil(item)
+        XCTAssertEqual((error as? NSFileProviderError)?.code, .serverUnreachable)
+        XCTAssertFalse(rootItem.children[0].children.contains { $0.name == "dist" })
+    }
+
+    func testAnIgnoredNewItemStaysOnThisMac() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        _ = addRemoteRuleFile("node_modules\n")
+        let rules = rules(remoteInterface, local: false)
+
+        for (name, expectedOnServer) in [("node_modules", false), ("src", true)] {
+            let template = MockFileProviderItem(identifier: .init("new-\(name)"), filename: name, contentType: .folder)
+            template.parent = .init("project-id")
+            let (_, error) = await Item.create(basedOn: template, contents: nil, account: Self.account, remoteInterface: remoteInterface, folderRules: rules, progress: Progress(), dbManager: dbManager, log: FileProviderLogMock())
+            XCTAssertEqual((error as? NSFileProviderError)?.code == .excludedFromSync, !expectedOnServer, name)
+            XCTAssertEqual(rootItem.children[0].children.contains { $0.name == name }, expectedOnServer, name)
+        }
+    }
+}
