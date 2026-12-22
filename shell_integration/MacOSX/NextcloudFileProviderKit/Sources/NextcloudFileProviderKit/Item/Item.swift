@@ -94,6 +94,8 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         return capabilities
     }
 
+    private static let attributeDigestBytes = 8
+
     public var itemVersion: NSFileProviderItemVersion {
         // `metadataVersion` embeds the running extension's `CFBundleShortVersionString`
         // alongside the server etag so the framework's cached snapshot is detected as stale
@@ -112,7 +114,8 @@ public final class Item: NSObject, NSFileProviderItem, Sendable {
         let extensionVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         var metadataVersionString = "\(metadata.etag)|\(extensionVersion)"
         if metadata.macAttributes != .init() {
-            metadataVersionString += "|\(metadata.macAttributes.json)"
+            // A version may hold 128 bytes, the attributes many more.
+            metadataVersionString += "|" + SHA256.hash(data: Data(metadata.downloadURL.utf8)).prefix(Self.attributeDigestBytes).map { String(format: "%02x", $0) }.joined()
         }
         let includesLocation = metadata.isPendingConflictCopy || metadata.awaitsUploadVerification
         if includesLocation {

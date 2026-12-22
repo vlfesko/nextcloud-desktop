@@ -101,6 +101,20 @@ public struct MacAttributes: Codable, Equatable, Sendable {
         return result
     }
 
+    ///
+    /// These attributes with what a member of a package has on disk.
+    ///
+    /// The system tells nothing else of a member, so the rest, such as the tags it had as an item of its own, stays.
+    ///
+    func taking(member: MacAttributes) -> MacAttributes {
+        var result = self
+        result.link = member.link
+        result.executable = member.executable
+        result.xattrs = member.xattrs
+
+        return result
+    }
+
     /// The fields in which these attributes differ from `other`.
     func fieldsDiffering(from other: MacAttributes) -> NSFileProviderItemFields {
         var fields: NSFileProviderItemFields = []

@@ -27,7 +27,7 @@ struct LocalAttributesTests {
             #expect(value.withUnsafeBytes { setxattr(source.path, name, $0.baseAddress, value.count, 0, 0) } == 0)
         }
 
-        let found = try #require(LocalAttributes.syncable(at: source))
+        let found = try #require(try LocalAttributes.syncable(at: source))
         #expect(found["mine#S"] == binary)
         #expect(found["com.apple.metadata:_kMDItemUserTags"] == Data("tags".utf8))
         #expect(found["not-synchronized"] == nil)
@@ -36,7 +36,28 @@ struct LocalAttributesTests {
         attributes.xattrs = found
         let copy = try file("b", "a")
         try LocalAttributes.apply(attributes, at: copy)
-        #expect(LocalAttributes.syncable(at: copy) == found)
+        #expect(try LocalAttributes.syncable(at: copy) == found)
         #expect(FileManager.default.isExecutableFile(atPath: copy.path))
+    }
+
+    /// The server can hold an attribute this Mac refuses, here for its length.
+    @Test func aRefusedAttributeDoesNotKeepTheOthersAway() throws {
+        var attributes = MacAttributes()
+        attributes.xattrs = ["com.apple.FinderInfo": Data([1]), "mine#S": Data([2])]
+        let url = try file("a", "a")
+        try LocalAttributes.apply(attributes, at: url)
+        #expect(try LocalAttributes.syncable(at: url)?["mine#S"] == Data([2]))
+    }
+
+    @Test func unreadableAttributesAreNoMissingOnes() {
+        #expect(throws: POSIXError.self) { try LocalAttributes.syncable(at: folder.appendingPathComponent("missing")) }
+    }
+
+    @Test func aMemberKeepsWhatItsPackageDoesNotTell() {
+        var stored = MacAttributes(executable: true)
+        stored.tags = Data("tags".utf8)
+        let result = stored.taking(member: .init())
+        #expect(result.executable == nil)
+        #expect(result.tags == stored.tags)
     }
 }

@@ -1556,6 +1556,7 @@ public extension Item {
                 modifiedItem = marked
             }
 
+            let isConflict = OSAllocatedUnfairLock(initialState: false)
             let (changedItem, error) = await modifiedItem.modifyBundleContents(
                 bundleEntries,
                 from: newContents,
@@ -1568,10 +1569,14 @@ public extension Item {
                 progress: progress,
                 dbManager: dbManager,
                 appProxy: appProxy,
-                serverVersionKept: serverVersionKept
+                serverVersionKept: {
+                    isConflict.withLock { $0 = true }
+                    serverVersionKept?()
+                }
             )
 
-            guard error == nil, let changedItem, changedItem.itemIdentifier == itemIdentifier else {
+            // After a conflict the item is the server's version, whose attributes stay.
+            guard error == nil, let changedItem, !isConflict.withLock({ $0 }) else {
                 return (changedItem, error)
             }
 

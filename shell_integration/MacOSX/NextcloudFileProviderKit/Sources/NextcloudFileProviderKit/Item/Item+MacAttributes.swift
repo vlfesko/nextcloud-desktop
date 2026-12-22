@@ -198,7 +198,12 @@ extension Item {
             return (self, nil)
         }
 
-        return await recording(attributes, dbManager: dbManager)
+        guard metadata.directory, let listed = await Self.listedItem(at: metadata.remotePath(), account: account, remoteInterface: remoteInterface).metadata, listed.ocId == metadata.ocId else {
+            return await recording(attributes, dbManager: dbManager)
+        }
+
+        // The server checks no version of a folder, so another Mac's change of the other attributes is taken over first.
+        return await recording(listed.macAttributes.taking(fields, from: source, isFolder: true), dbManager: dbManager)
     }
 
     /// Record `attributes` beside this item, whose contents the server holds already. The result is as in ``recordingAttributes(_:of:dbManager:)``.

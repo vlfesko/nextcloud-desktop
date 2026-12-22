@@ -2813,6 +2813,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
                 XCTAssertEqual(result.extendedAttributes, target.extendedAttributes)
                 XCTAssertTrue(result.fileSystemFlags.contains(.hidden))
                 XCTAssertEqual(result.typeAndCreator.type, 0x5445_5854)
+                XCTAssertLessThanOrEqual(result.itemVersion.metadataVersion.count, 128, "The system takes no longer version.")
             }
             XCTAssertEqual(modified?.itemVersion.contentVersion, item.itemVersion.contentVersion)
 

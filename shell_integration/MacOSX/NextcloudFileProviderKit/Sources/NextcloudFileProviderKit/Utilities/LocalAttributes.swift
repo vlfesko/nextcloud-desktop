@@ -14,25 +14,31 @@ enum LocalAttributes {
     private static let syncIntent = xattr_operation_intent_t(XATTR_OPERATION_INTENT_SYNC)
 
     /// The extended attributes of the file which macOS wants synchronized, or `nil` when there are none. The largest are left out when they are too many.
-    static func syncable(at url: URL) -> [String: Data]? {
+    ///
+    /// Throws when they cannot be read, because an attribute which only seems to be gone would be removed from the server.
+    static func syncable(at url: URL) throws -> [String: Data]? {
         let path = url.path
         let length = listxattr(path, nil, 0, XATTR_NOFOLLOW)
 
         guard length > 0 else {
+            if length < 0, errno != ENOTSUP {
+                throw lastError
+            }
+
             return nil
         }
 
         var names = [CChar](repeating: 0, count: length)
         let read = listxattr(path, &names, length, XATTR_NOFOLLOW)
 
-        guard read > 0 else {
-            return nil
+        guard read >= 0 else {
+            throw lastError
         }
 
-        var found: [(name: String, value: Data)] = names.prefix(read).split(separator: 0).compactMap { bytes in
+        var found: [(name: String, value: Data)] = try names.prefix(read).split(separator: 0).compactMap { bytes in
             let name = String(decoding: bytes.map(UInt8.init(bitPattern:)), as: UTF8.self)
 
-            guard xattr_preserve_for_intent(name, syncIntent) != 0, let value = value(of: name, at: path) else {
+            guard xattr_preserve_for_intent(name, syncIntent) != 0, let value = try value(of: name, at: path) else {
                 return nil
             }
 
@@ -49,26 +55,43 @@ enum LocalAttributes {
         return kept.isEmpty ? nil : Dictionary(uniqueKeysWithValues: kept.map { ($0.name, $0.value) })
     }
 
-    private static func value(of name: String, at path: String) -> Data? {
+    private static var lastError: POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    /// The value, or `nil` when it is too large or was removed meanwhile.
+    private static func value(of name: String, at path: String) throws -> Data? {
         let size = getxattr(path, name, nil, 0, 0, XATTR_NOFOLLOW)
 
-        guard size >= 0, size <= maximumBytes else {
+        guard size >= 0 else {
+            if errno == ENOATTR {
+                return nil
+            }
+
+            throw lastError
+        }
+
+        guard size <= maximumBytes else {
             return nil
         }
 
         var value = Data(count: size)
         let read = value.withUnsafeMutableBytes { getxattr(path, name, $0.baseAddress, size, 0, XATTR_NOFOLLOW) }
 
-        return read == size ? value : nil
+        guard read == size else {
+            throw read < 0 ? lastError : POSIXError(.EAGAIN)
+        }
+
+        return value
     }
 
-    /// Give a downloaded file what the server keeps beside it.
+    /// Give a downloaded file what the server keeps beside it. An attribute this Mac does not take must not keep the whole package from being downloaded.
     static func apply(_ attributes: MacAttributes, at url: URL) throws {
         for (name, value) in attributes.xattrs ?? [:] {
             let result = value.withUnsafeBytes { setxattr(url.path, name, $0.baseAddress, value.count, 0, XATTR_NOFOLLOW) }
 
-            guard result == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            if result != 0, errno == ENOSPC || errno == EIO {
+                throw lastError
             }
         }
 

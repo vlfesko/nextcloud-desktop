@@ -54,7 +54,7 @@ extension Item {
                 size = Int64(target.utf8.count)
             } else if type == .typeRegular {
                 attributesToKeep.executable = (attributes[.posixPermissions] as? NSNumber).map { $0.uint16Value & S_IXUSR != 0 } == true ? true : nil
-                attributesToKeep.xattrs = LocalAttributes.syncable(at: entryUrl)
+                attributesToKeep.xattrs = try LocalAttributes.syncable(at: entryUrl)
             }
 
             entries.append((
@@ -648,7 +648,7 @@ extension Item {
             }
 
             // Someone else can have changed the attributes alone. A write of this client which was interrupted before them left none.
-            guard entry.macAttributes == local.attributes || (base[key] == nil && entry.macAttributes == .init()) else {
+            guard entry.macAttributes == entry.macAttributes.taking(member: local.attributes) || (base[key] == nil && entry.macAttributes == .init()) else {
                 continue
             }
 
@@ -917,8 +917,11 @@ extension Item {
                     etag = uploaded.etag
                 }
 
-                if let uploadedEtag = etag, entry.attributes != (existing?.macAttributes ?? .init()) {
-                    let recorded = await remoteInterface.setMacAttributes(entry.attributes, remotePath: targetPath, etag: uploadedEtag, account: account)
+                let attributesOnServer = existing?.macAttributes ?? .init()
+                let attributes = attributesOnServer.taking(member: entry.attributes)
+
+                if let uploadedEtag = etag, attributes != attributesOnServer {
+                    let recorded = await remoteInterface.setMacAttributes(attributes, remotePath: targetPath, etag: uploadedEtag, account: account)
 
                     guard recorded.error == .success else {
                         return await changedOrFailure(recorded.error)
@@ -931,9 +934,9 @@ extension Item {
                 if let etag {
                     dbManager.setBundleSyncBaseEntry(ocId: ocId, path: key, entry: (etag, false, entry.size, entry.modificationDate?.timeIntervalSince1970 ?? Double(FilesDatabaseManager.bundleBaseUnknownLocalValue)))
                 }
-            } else if let existing, existing.macAttributes != entry.attributes {
-                // Only the right to execute changed.
-                let recorded = await remoteInterface.setMacAttributes(entry.attributes, remotePath: targetPath, etag: existing.etag, account: account)
+            } else if let existing, case let attributes = existing.macAttributes.taking(member: entry.attributes), attributes != existing.macAttributes {
+                // Only the attributes changed.
+                let recorded = await remoteInterface.setMacAttributes(attributes, remotePath: targetPath, etag: existing.etag, account: account)
 
                 guard recorded.error == .success else {
                     return await changedOrFailure(recorded.error)
