@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>mac_attributes</id>
+	<name>Mac attributes</name>
+	<summary>Symbolic links and executable files for the Mac client</summary>
+	<description>Keeps what a Mac knows about a file and the server does not: the target of a symbolic link and the right to execute. Clients read and write it as a WebDAV property.</description>
+	<version>0.1.0</version>
+	<licence>agpl</licence>
+	<author>Volodymyr Fesko</author>
+	<namespace>MacAttributes</namespace>
+	<category>files</category>
+	<bugs>https://github.com/vlfesko/nextcloud-desktop/issues</bugs>
+	<dependencies>
+		<nextcloud min-version="33" max-version="35"/>
+	</dependencies>
+	<background-jobs>
+		<job>OCA\MacAttributes\BackgroundJob\RemoveOrphans</job>
+	</background-jobs>
+</info>
