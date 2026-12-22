@@ -67,7 +67,7 @@ extension Item {
 
         defer { try? FileManager.default.removeItem(at: contents) }
 
-        let (_, _, _, _, _, _, uploadError) = await remoteInterface.upload(
+        let (_, _, uploadedEtag, _, _, _, uploadError) = await remoteInterface.upload(
             remotePath: remotePath,
             localPath: contents.path,
             creationDate: nil,
@@ -95,8 +95,9 @@ extension Item {
         }
 
         // A server without the app `mac_attributes` ignores the header but still keeps the property, for this user only.
-        if let listed = metadata, listed.macAttributes != attributes, listed.size == Int64(target.utf8.count) {
-            _ = await remoteInterface.setMacAttributes(attributes, remotePath: remotePath, etag: listed.etag, account: account)
+        // They belong to the version uploaded here, never to one another client put in its place.
+        if metadata?.macAttributes != attributes, let etag = etagForConditionalWrite(uploadedEtag) {
+            _ = await remoteInterface.setMacAttributes(attributes, remotePath: remotePath, etag: etag, account: account)
             (metadata, listingError) = await listedItem(at: remotePath, account: account, remoteInterface: remoteInterface)
         }
 
