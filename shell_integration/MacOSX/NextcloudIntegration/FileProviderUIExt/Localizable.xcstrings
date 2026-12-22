@@ -4384,6 +4384,12 @@
             "value" : "Yer aç"
           }
         },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звільнити місце"
+          }
+        },
         "zh_HK" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5434,6 +5440,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dosyayı kilitle"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заблокувати файл"
           }
         },
         "zh_HK" : {
@@ -7042,6 +7054,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Paylaşım seçenekleri"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Параметри поширення"
           }
         },
         "uz" : {
@@ -8780,6 +8798,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dosyanın kilidini aç"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Розблокувати файл"
           }
         },
         "zh_HK" : {
