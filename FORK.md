@@ -33,6 +33,25 @@ let the official client synchronize a folder with packages: it still empties the
 If it waits at `core/cacert`, the KDE mirror is down: put `cacert-2025-09-09.zip` from another mirror (SHA-256
 `f976dfe287484e786c899e2f009efc2ba290eb1cdb204a537ca89aa5a16700a7`) into `craft/<target>/download/archives/core/cacert/`.
 
+## Updating from the official client
+
+    admin/osx/update_maccloud.sh             # what is new, and which files would conflict
+    admin/osx/update_maccloud.sh v36.0.0     # merge that version into the branch update/v36.0.0 and run the tests
+
+Always merge, never rebase: a conflict solved once is remembered. Then build, try it with a test account (a package handed
+over whole and one item by item, links, rights, the Trash), and only then merge the branch into `packages`.
+
+What is ours is kept apart on purpose, so that little can conflict:
+
+- files of our own: `theme/maccloud/` (the icon), `server-app/`, `FORK.md`, `admin/osx/make_maccloud.sh`,
+  `update_maccloud.sh`, `MacAttributes.swift`, `Item+MacAttributes.swift`, `LocalAttributes.swift`;
+- name and identity: a few lines at the top of `NEXTCLOUD.cmake`, one in `src/gui/CMakeLists.txt`, `theme.cpp` and `configfile.cpp`;
+- the rest are changes inside `NextcloudFileProviderKit`, where most conflicts will be.
+
+nextcloud/desktop#11615 is included from its draft. Once upstream merges it, take upstream's side wherever only that
+change conflicts, and keep three things of ours: the mark of a package decides, not its name; links and executables do not exclude
+a package; attributes travel with the item.
+
 ## Install the server app
 
 Copy `server-app/mac_attributes` to `custom_apps/` of the server, owned by the web server's user, then

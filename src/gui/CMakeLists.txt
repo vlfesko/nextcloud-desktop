@@ -585,7 +585,7 @@ endforeach()
 if(APPLE AND MACOS_USE_ICON_COMPOSER)
     include(CompileAppleIconComposer)
     compile_apple_icon_composer(
-        "${CMAKE_SOURCE_DIR}/theme/colored/AppIcon.icon"
+        "${CMAKE_SOURCE_DIR}/theme/maccloud/AppIcon.icon"
         "${CMAKE_CURRENT_BINARY_DIR}/AppIconCompiled"
         APP_ICON
         # Adds the file provider extension's logo symbol for MACOSX_BUNDLE_SYMBOL_NAME.
