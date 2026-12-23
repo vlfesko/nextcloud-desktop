@@ -696,7 +696,11 @@ public extension Item {
             )?.customHeader ?? [:]
         }
         let baseMatch = headers.removeValue(forKey: "If-Match")
-        var ifMatch = if metadata.uploadRecovery?.conflictNeedsRefresh != nil {
+        // The system knows the contents by the version they had before an attribute was recorded beside them, which
+        // gave the file another version on the server. Its base is then the file as it is now, under its old name:
+        // the server is asked with the version it has.
+        let baseIsKeptContentVersion = metadata.fileProviderContentVersion.map { !$0.isEmpty && baseVersion.contentVersion == Data($0.utf8) } ?? false
+        var ifMatch = if metadata.uploadRecovery?.conflictNeedsRefresh != nil || (baseMatch != nil && baseIsKeptContentVersion) {
             etagForConditionalWrite(metadata.etag)
         } else {
             etagForConditionalWrite(baseMatch)

@@ -2770,6 +2770,29 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertNotEqual(modified?.itemVersion.metadataVersion, item.itemVersion.metadataVersion)
     }
 
+    /// An attribute gives the file another version on the server while the system keeps the one of its contents:
+    /// contents saved afterwards are sent against the server's version, or every save would be refused for good.
+    func testContentsSavedAfterAnAttributeAreSentAgainstTheServersVersion() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, remote) = makeSyncedFile(.init(), remoteInterface: remoteInterface)
+        let executable = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: .data, fileSystemFlags: [.userReadable, .userWritable, .userExecutable])
+        let (marked, markError) = await item.modify(itemTarget: executable, changedFields: [.fileSystemFlags], contents: nil, dbManager: Self.dbManager)
+        XCTAssertNil(markError)
+        let attributed = try XCTUnwrap(marked)
+        let serverVersion = remote.versionIdentifier
+        XCTAssertNotEqual(attributed.itemVersion.contentVersion, Data(serverVersion.utf8))
+
+        let saved = FileManager.default.temporaryDirectory.appendingPathComponent("saved-after-attribute")
+        try Data("saved by an app".utf8).write(to: saved)
+
+        let (modified, error) = await attributed.modify(itemTarget: executable, baseVersion: attributed.itemVersion, changedFields: [.contents], contents: saved, dbManager: Self.dbManager)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"\(serverVersion)\"")
+        XCTAssertEqual(remote.data, Data("saved by an app".utf8))
+        XCTAssertEqual(modified?.metadata.etag, remote.versionIdentifier)
+    }
+
     func testModifyRetargetsSymbolicLink() async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let (item, remote) = makeSyncedFile(.init(link: "old"), remoteInterface: remoteInterface)
