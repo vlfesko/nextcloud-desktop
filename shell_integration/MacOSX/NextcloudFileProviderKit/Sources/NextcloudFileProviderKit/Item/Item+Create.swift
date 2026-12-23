@@ -330,7 +330,7 @@ public extension Item {
     }
 
     static func create(
-        basedOn itemTemplate: NSFileProviderItem,
+        basedOn template: NSFileProviderItem,
         fields _: NSFileProviderItemFields = NSFileProviderItemFields(),
         contents url: URL?,
         options: NSFileProviderCreateItemOptions = [],
@@ -347,7 +347,18 @@ public extension Item {
         log: any FileProviderLogging
     ) async -> (Item?, Error?) {
         let logger = FileProviderLogger(category: "Item", log: log)
-        let tempId = itemTemplate.itemIdentifier.rawValue
+        let tempId = template.itemIdentifier.rawValue
+
+        // A name too long for the server is cut before anything is done with it. An upload of this item which did not
+        // end keeps the name it was given then, so that it is finished and not begun under another number.
+        let folder = template.parentItemIdentifier == .rootContainer
+            ? account.davFilesUrl
+            : dbManager.directoryMetadata(ocId: template.parentItemIdentifier.rawValue)?.remotePath()
+        let pendingPath = dbManager.pendingCreateUpload(itemIdentifier: tempId)?.remotePath
+        let kept = folder.flatMap { folder in
+            pendingPath.flatMap { $0.hasPrefix(folder + "/") ? String($0.dropFirst(folder.count + 1)) : nil }
+        }
+        let itemTemplate = fitting(template, folder: folder, kept: kept?.contains("/") == false ? kept : nil, account: account, dbManager: dbManager, log: log)
 
         if options.contains(.mayAlreadyExist) {
             // TODO: This needs to be properly handled with a check in the db

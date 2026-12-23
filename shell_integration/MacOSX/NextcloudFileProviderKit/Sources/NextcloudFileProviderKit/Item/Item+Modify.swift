@@ -1076,7 +1076,7 @@ public extension Item {
     ///   - exclusionMarkerWriter: Optional writer returning whether the exclusion marker was stored. Defaults to the metadata database.
     /// - Returns: The resulting item and any error. A local item may accompany an exclusion error.
     func modify(
-        itemTarget: NSFileProviderItem,
+        itemTarget target: NSFileProviderItem,
         baseVersion: NSFileProviderItemVersion = NSFileProviderItemVersion(),
         changedFields: NSFileProviderItemFields,
         contents newContents: URL?,
@@ -1091,6 +1091,18 @@ public extension Item {
         exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil,
         serverVersionKept: (@Sendable () -> Void)? = nil
     ) async -> (Item?, Error?) {
+        // A rename to a name too long for the server is a rename to that name cut to fit.
+        let itemTarget: NSFileProviderItem
+
+        if changedFields.contains(.filename) {
+            let folder = target.parentItemIdentifier == .rootContainer
+                ? account.davFilesUrl
+                : dbManager.directoryMetadata(ocId: target.parentItemIdentifier.rawValue)?.remotePath()
+            itemTarget = Self.fitting(target, folder: folder, own: itemIdentifier.rawValue, account: account, dbManager: dbManager, log: logger.log)
+        } else {
+            itemTarget = target
+        }
+
         let changesRemoteItem = !changedFields.isDisjoint(with: [.contents, .filename, .parentItemIdentifier])
         if changesRemoteItem, !dbManager.beginItemModification(ocId: itemIdentifier.rawValue) {
             // File Provider retries this error without waiting for a domain signal.

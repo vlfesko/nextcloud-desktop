@@ -449,6 +449,39 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(try XCTUnwrap(Self.dbManager.remoteChunkStoreFolderNames()).isEmpty)
     }
 
+    func testAFileWithANameTooLongForTheServerIsCreatedUnderAShorterOne() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let long = String(repeating: "я", count: 160) + ".skp"
+        var metadata = SendableItemMetadata(ocId: "long-id", fileName: long, account: Self.account)
+        metadata.classFile = NKTypeClassFile.document.rawValue
+
+        let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("long-name-file")
+        try Data("Hello world".utf8).write(to: tempUrl)
+
+        func create(_ identifier: String) async throws -> Item {
+            var metadata = metadata
+            metadata.ocId = identifier
+            let template = Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+            let (created, error) = await Item.create(basedOn: template, contents: tempUrl, account: Self.account, remoteInterface: remoteInterface, progress: Progress(), dbManager: Self.dbManager, log: FileProviderLogMock())
+            XCTAssertNil(error)
+            return try XCTUnwrap(created)
+        }
+
+        let first = try await create("long-id")
+        let expected = String(repeating: "я", count: 122) + "~1.skp"
+
+        XCTAssertEqual(first.filename, expected)
+        XCTAssertEqual(first.filename.utf8.count, 250)
+        XCTAssertNotNil(rootItem.children.first { $0.name == expected })
+        XCTAssertNil(rootItem.children.first { $0.name == long })
+        XCTAssertEqual(Self.dbManager.itemMetadata(ocId: first.itemIdentifier.rawValue)?.fileName, expected)
+
+        // Another file of the same long name in the same folder gets the next number.
+        let second = try await create("long-id-2")
+        XCTAssertEqual(second.filename, String(repeating: "я", count: 122) + "~2.skp")
+        XCTAssertEqual(rootItem.children.count { $0.name.hasSuffix(".skp") }, 2)
+    }
+
     func testCreateFile() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         var fileItemMetadata = SendableItemMetadata(
