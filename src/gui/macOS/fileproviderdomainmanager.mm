@@ -579,7 +579,18 @@ void FileProviderDomainManager::retryHeldItems(const Account * const account)
         }];
     }
 
-    d->signalEnumerator(domain);
+    // The released uploads go first: an enumeration which ran before them would give a file changed on both sides
+    // the server's version as its base, and the upload would then no longer look like a conflict.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(10 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [manager signalEnumeratorForContainerItemIdentifier:NSFileProviderWorkingSetContainerItemIdentifier
+                                          completionHandler:^(NSError * const error) {
+            if (error) {
+                qCWarning(lcMacFileProviderDomainManager) << "Failed to signal working-set enumerator for domain"
+                                                          << domainIdentifier
+                                                          << ":" << QString::fromNSString(error.localizedDescription);
+            }
+        }];
+    });
 }
 
 QString FileProviderDomainManager::userVisibleUrlForDomainIdentifier(const QString &domainIdentifier) const

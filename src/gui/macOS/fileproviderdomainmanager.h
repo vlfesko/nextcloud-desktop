@@ -91,7 +91,7 @@ public:
     void signalEnumeratorChanged(const OCC::Account * const account);
 
     /**
-     * @brief Ask the system to try again, at once, the items it holds back after an error, then to look for changes.
+     * @brief Ask the system to try again, at once, the items it holds back after an error, and ten seconds later to look for changes.
      *
      * The system accepts this for five of its errors only: not authenticated, insufficient quota, server unreachable,
      * cannot synchronize and excluded from synchronization. An item which failed with another error is tried again
