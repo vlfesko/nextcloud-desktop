@@ -2793,6 +2793,27 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(modified?.metadata.etag, remote.versionIdentifier)
     }
 
+    /// A version the file got from a lock may stand for contents of another client: a save is not sent against it.
+    func testContentsSavedAfterALockAreNotSentAgainstTheVersionOfTheLock() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
+        let (item, remote) = makeSyncedFile(.init(), remoteInterface: remoteInterface)
+        var locked = item.metadata
+        locked.fileProviderContentVersion = locked.etag
+        locked.etag = "after-lock"
+        remote.versionIdentifier = "after-lock"
+        Self.dbManager.addItemMetadata(locked)
+        let known = Item(metadata: locked, parentItemIdentifier: item.parentItemIdentifier, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+
+        let saved = FileManager.default.temporaryDirectory.appendingPathComponent("saved-after-lock")
+        try Data("saved by an app".utf8).write(to: saved)
+        let target = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: .data)
+
+        _ = await known.modify(itemTarget: target, baseVersion: known.itemVersion, changedFields: [.contents], contents: saved, dbManager: Self.dbManager)
+
+        XCTAssertNotEqual(remoteInterface.lastUploadIfMatchHeader, "\"after-lock\"")
+        XCTAssertNotEqual(remote.data, Data("saved by an app".utf8))
+    }
+
     func testModifyRetargetsSymbolicLink() async {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let (item, remote) = makeSyncedFile(.init(link: "old"), remoteInterface: remoteInterface)

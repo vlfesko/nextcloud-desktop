@@ -23,7 +23,7 @@ extension DatabaseTestSuites {
             }
 
             #expect(!tables.contains(false))
-            #expect(DatabaseSchema.tableNames.count == 9)
+            #expect(DatabaseSchema.tableNames.count == 11)
         }
 
         @Test func theSchemaIsPinned() throws {
@@ -49,7 +49,7 @@ extension DatabaseTestSuites {
             let digest = SHA256.hash(data: Data(schema.utf8)).map { String(format: "%02x", $0) }.joined()
 
             // A change of the schema changes this digest; update the expectation with it.
-            #expect(digest == "2783a0ca96a2b59f3d5bf6f659c7677142807f0d01172984cef8f8a3e5214af7", "Schema:\n\(schema)")
+            #expect(digest == "b8a73ff21af48f8e9e187d118f8ff650147103665556e38da29ad571475e44a5", "Schema:\n\(schema)")
         }
 
         @Test func databaseVersionsStayInTheTestProcess() async throws {

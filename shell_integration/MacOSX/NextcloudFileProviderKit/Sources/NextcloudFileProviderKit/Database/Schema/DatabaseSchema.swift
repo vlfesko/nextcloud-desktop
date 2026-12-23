@@ -23,7 +23,9 @@ enum DatabaseSchema {
         ChangeDeliveryItemRecord.databaseTableName,
         StoreIdentityRecord.databaseTableName,
         PendingCreateUploadRecord.databaseTableName,
-        BundleSyncBaseRecord.databaseTableName
+        BundleSyncBaseRecord.databaseTableName,
+        ShortenedNameRecord.databaseTableName,
+        AttributeVersionRecord.databaseTableName
     ]
 
     static var migrator: DatabaseMigrator {
@@ -249,6 +251,24 @@ enum DatabaseSchema {
                 table.column("givenAt", .double).notNull()
                 table.primaryKey(["account", "itemIdentifier"])
             }
+        }
+
+        migrator.registerMigration("v4_attributeVersion") { db in
+            try db.create(table: AttributeVersionRecord.databaseTableName, options: [.withoutRowID]) { table in
+                table.column("account", .text).notNull()
+                table.column("ocId", .text).notNull()
+                table.column("etag", .text).notNull()
+                table.primaryKey(["account", "ocId"])
+            }
+
+            // The files which got another version from an attribute before this was kept: every save of them has
+            // been refused since. One which is locked may have its version from the lock, and is left out.
+            try db.execute(sql: """
+            INSERT INTO attributeVersion (account, ocId, etag)
+            SELECT account, ocId, etag FROM itemMetadata
+            WHERE fileProviderContentVersion IS NOT NULL AND fileProviderContentVersion <> '' AND fileProviderContentVersion <> etag
+              AND directory = 0 AND lock = 0 AND lockToken IS NULL AND deleted = 0
+            """)
         }
 
         return migrator

@@ -227,6 +227,7 @@ extension Item {
         if let etag {
             changed.fileProviderContentVersion = metadata.fileProviderContentVersion ?? metadata.etag
             changed.etag = etag
+            dbManager.keepAttributeVersion(etag, ocId: metadata.ocId)
         }
 
         dbManager.addItemMetadata(changed)

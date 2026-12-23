@@ -698,8 +698,10 @@ public extension Item {
         let baseMatch = headers.removeValue(forKey: "If-Match")
         // The system knows the contents by the version they had before an attribute was recorded beside them, which
         // gave the file another version on the server. Its base is then the file as it is now, under its old name:
-        // the server is asked with the version it has.
-        let baseIsKeptContentVersion = metadata.fileProviderContentVersion.map { !$0.isEmpty && baseVersion.contentVersion == Data($0.utf8) } ?? false
+        // the server is asked with the version it has. Only a version which an attribute gave is taken for the same
+        // contents; one from a lock or a listing may stand for what another client wrote.
+        let baseIsKeptContentVersion = (metadata.fileProviderContentVersion.map { !$0.isEmpty && baseVersion.contentVersion == Data($0.utf8) } ?? false)
+            && dbManager.attributeVersion(ocId: ocId) == metadata.etag
         var ifMatch = if metadata.uploadRecovery?.conflictNeedsRefresh != nil || (baseMatch != nil && baseIsKeptContentVersion) {
             etagForConditionalWrite(metadata.etag)
         } else {
