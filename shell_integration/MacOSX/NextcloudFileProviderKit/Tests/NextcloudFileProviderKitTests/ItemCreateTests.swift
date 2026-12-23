@@ -449,6 +449,45 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertTrue(try XCTUnwrap(Self.dbManager.remoteChunkStoreFolderNames()).isEmpty)
     }
 
+    func testALongNameIsSentAsItIsAndCutOnlyAfterTheServerRefusedIt() async throws {
+        let long = String(repeating: "я", count: 160) + ".skp"
+        let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("long-name-probe")
+        try Data("Hello world".utf8).write(to: tempUrl)
+
+        func create(_ identifier: String, on remoteInterface: MockRemoteInterface) async throws -> Item {
+            var metadata = SendableItemMetadata(ocId: identifier, fileName: long, account: Self.account)
+            metadata.classFile = NKTypeClassFile.document.rawValue
+            let template = Item(metadata: metadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+            let (created, error) = await Item.create(basedOn: template, contents: tempUrl, account: Self.account, remoteInterface: remoteInterface, progress: Progress(), dbManager: Self.dbManager, log: FileProviderLogMock())
+            XCTAssertNil(error)
+            return try XCTUnwrap(created)
+        }
+
+        // A server which takes the name gets it whole.
+        ServerFileName.forgetRefusals()
+        let lenient = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        lenient.refusesLongNames = false
+        let whole = try await create("probe-1", on: lenient)
+        XCTAssertEqual(whole.filename, long)
+        XCTAssertEqual(lenient.uploadOperationCount, 1)
+        XCTAssertFalse(ServerFileName.refuses(account: Self.account.ncKitAccount))
+
+        // One which refuses it is asked once with the name whole, then with the name cut.
+        rootItem.children.removeAll { $0.name == long }
+        let strict = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let cut = try await create("probe-2", on: strict)
+        XCTAssertTrue(cut.filename.hasPrefix(String(repeating: "я", count: 122) + "~"))
+        XCTAssertTrue(cut.filename.hasSuffix(".skp"))
+        XCTAssertFalse(ServerFileName.isTooLong(cut.filename))
+        XCTAssertEqual(strict.uploadOperationCount, 2)
+        XCTAssertTrue(ServerFileName.refuses(account: Self.account.ncKitAccount))
+
+        // The next long name is cut at once.
+        _ = try await create("probe-3", on: strict)
+        XCTAssertEqual(strict.uploadOperationCount, 3)
+        ServerFileName.forgetRefusals()
+    }
+
     func testAFileWithANameTooLongForTheServerIsCreatedUnderAShorterOne() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         let long = String(repeating: "я", count: 160) + ".skp"

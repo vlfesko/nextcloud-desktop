@@ -187,6 +187,8 @@ public extension Item {
         )
 
         let newMetadata: SendableItemMetadata
+        ServerFileName.noteAnswer(moveError, path: newRemotePath, account: account.ncKitAccount)
+
         if moveError.isPreconditionFailedError {
             logger.info(
                 "Checking the move after the server reported a precondition failure.",
@@ -1091,11 +1093,42 @@ public extension Item {
         exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil,
         serverVersionKept: (@Sendable () -> Void)? = nil
     ) async -> (Item?, Error?) {
+        func attempt() async -> (Item?, Error?) {
+            await modifyOnce(itemTarget: target, baseVersion: baseVersion, changedFields: changedFields, contents: newContents, options: options, request: request, ignoredFiles: ignoredFiles, domain: domain, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, exclusionMarkerWriter: exclusionMarkerWriter, serverVersionKept: serverVersionKept)
+        }
+
+        // A rename the server has just refused for the length of the name is tried once more, to a shorter one.
+        let refusedBefore = ServerFileName.refuses(account: account.ncKitAccount)
+        let first = await attempt()
+
+        guard first.1 != nil, !refusedBefore, changedFields.contains(.filename), ServerFileName.isTooLong(target.filename), ServerFileName.refuses(account: account.ncKitAccount), !progress.isCancelled else {
+            return first
+        }
+
+        return await attempt()
+    }
+
+    private func modifyOnce(
+        itemTarget target: NSFileProviderItem,
+        baseVersion: NSFileProviderItemVersion = NSFileProviderItemVersion(),
+        changedFields: NSFileProviderItemFields,
+        contents newContents: URL?,
+        options: NSFileProviderModifyItemOptions = [],
+        request: NSFileProviderRequest = NSFileProviderRequest(),
+        ignoredFiles: IgnoredFilesMatcher? = nil,
+        domain: NSFileProviderDomain? = nil,
+        forcedChunkSize: Int? = nil,
+        progress: Progress = .init(),
+        dbManager: FilesDatabaseManager,
+        appProxy: (any AppProtocol)? = nil,
+        exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil,
+        serverVersionKept: (@Sendable () -> Void)? = nil
+    ) async -> (Item?, Error?) {
         // A rename to a name too long for the server is a rename to that name cut to fit, unless the item is ignored
         // under the name it is given.
         var itemTarget = target
 
-        if changedFields.contains(.filename), ServerFileName.isTooLong(target.filename), target.parentItemIdentifier != .trashContainer {
+        if changedFields.contains(.filename), ServerFileName.isTooLong(target.filename), target.parentItemIdentifier != .trashContainer, ServerFileName.refuses(account: account.ncKitAccount) {
             let folder = target.parentItemIdentifier == .rootContainer
                 ? account.davFilesUrl
                 : dbManager.directoryMetadata(ocId: target.parentItemIdentifier.rawValue)?.remotePath()

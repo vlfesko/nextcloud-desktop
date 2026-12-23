@@ -3,6 +3,7 @@
 
 import FileProvider
 import Foundation
+import NextcloudKit
 
 ///
 /// A name the server takes.
@@ -11,6 +12,10 @@ import Foundation
 /// keeps 255 characters. A name in Cyrillic is twice as long in bytes as in characters, so a name of 130 letters
 /// already stays on this Mac for good. Such a name is cut to fit and given `~1`, `~2`… before its extension, the way
 /// DOS did it, and the item is renamed on this Mac to match: the system takes the name the creation returns.
+///
+/// The limit is the server's to decide. A long name is sent as it is first, and cut only after the server has refused
+/// it for its length; a server which takes longer names gets them without a change here. The refusal is remembered
+/// for a while, so that not every long name costs a refused transfer first.
 ///
 enum ServerFileName {
     /// The most bytes of UTF-8 the server takes in one name.
@@ -25,6 +30,47 @@ enum ServerFileName {
 
     static func isTooLong(_ name: String) -> Bool {
         bytes(name) > limit
+    }
+
+    /// How long a refusal counts. After that, and after a restart, the server is asked again with a long name.
+    static let refusalHolds: TimeInterval = 3600
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var refusals: [String: Date] = [:]
+
+    /// Whether the server of the account has lately refused a name for its length.
+    static func refuses(account: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard let last = refusals[account] else {
+            return false
+        }
+
+        return Date().timeIntervalSince(last) < refusalHolds
+    }
+
+    ///
+    /// Takes note of what the server answered about a path.
+    ///
+    /// - Returns: Whether that was a refusal of the name for its length: the server names no reason which holds in
+    ///   every language, so it is a bad request for a name longer than the limit known so far.
+    ///
+    @discardableResult
+    static func noteAnswer(_ error: NKError, path: String, account: String) -> Bool {
+        guard error.errorCode == 400, isTooLong((path as NSString).lastPathComponent) else {
+            return false
+        }
+
+        lock.lock()
+        refusals[account] = Date()
+        lock.unlock()
+        return true
+    }
+
+    static func forgetRefusals() {
+        lock.lock()
+        refusals.removeAll()
+        lock.unlock()
     }
 
     ///

@@ -56,6 +56,7 @@ public extension Item {
         if adoptsExistingFolder, createError.matchesCollisionError {
             logger.info("Folder exists on the server already.", [.url: remotePath])
         } else if createError != .success {
+            ServerFileName.noteAnswer(createError, path: remotePath, account: account.ncKitAccount)
             logger.error(
                 """
                 Could not create new folder at: \(remotePath),
@@ -214,6 +215,7 @@ public extension Item {
 
         guard failure == nil, let ocId, !ocId.isEmpty else {
             let error = failure?.underlyingError ?? .success
+            ServerFileName.noteAnswer(error, path: remotePath, account: account.ncKitAccount)
             logger.error(
                 """
                 Could not upload item with filename: \(itemTemplate.filename),
@@ -329,7 +331,41 @@ public extension Item {
         return (fpItem, nil)
     }
 
+    ///
+    /// Creates the item, and once more under a shorter name when the server has just refused its name for its length.
+    ///
     static func create(
+        basedOn template: NSFileProviderItem,
+        fields: NSFileProviderItemFields = NSFileProviderItemFields(),
+        contents url: URL?,
+        options: NSFileProviderCreateItemOptions = [],
+        request: NSFileProviderRequest = NSFileProviderRequest(),
+        domain: NSFileProviderDomain? = nil,
+        account: Account,
+        remoteInterface: RemoteInterface,
+        ignoredFiles: IgnoredFilesMatcher? = nil,
+        folderRules: FolderIgnoreRules? = nil,
+        forcedChunkSize: Int? = nil,
+        progress: Progress,
+        dbManager: FilesDatabaseManager,
+        appProxy: (any AppProtocol)? = nil,
+        log: any FileProviderLogging
+    ) async -> (Item?, Error?) {
+        func attempt() async -> (Item?, Error?) {
+            await createOnce(basedOn: template, fields: fields, contents: url, options: options, request: request, domain: domain, account: account, remoteInterface: remoteInterface, ignoredFiles: ignoredFiles, folderRules: folderRules, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, log: log)
+        }
+
+        let refusedBefore = ServerFileName.refuses(account: account.ncKitAccount)
+        let first = await attempt()
+
+        guard first.1 != nil, !refusedBefore, ServerFileName.isTooLong(template.filename), ServerFileName.refuses(account: account.ncKitAccount), !progress.isCancelled else {
+            return first
+        }
+
+        return await attempt()
+    }
+
+    private static func createOnce(
         basedOn template: NSFileProviderItem,
         fields _: NSFileProviderItemFields = NSFileProviderItemFields(),
         contents url: URL?,
@@ -412,7 +448,7 @@ public extension Item {
         // item stays on this Mac as it is.
         let itemTemplate: NSFileProviderItem
 
-        if ServerFileName.isTooLong(template.filename) {
+        if ServerFileName.isTooLong(template.filename), ServerFileName.refuses(account: account.ncKitAccount) {
             let givenPath = parentItemRelativePath + "/" + template.filename
             var ignored = ignoredFiles?.isExcluded(givenPath) ?? false
 

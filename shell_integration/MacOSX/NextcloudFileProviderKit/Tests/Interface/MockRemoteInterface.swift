@@ -675,6 +675,17 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
     /// exercising the locally-known-mtime fallback in the production code.
     public var uploadReturnsNilDate: Bool = false
 
+    /// Refuses a name of more than 250 bytes the way the server does. Off for a server which takes longer names.
+    public var refusesLongNames = true
+
+    private func refusal(of remotePath: String) -> NKError? {
+        guard refusesLongNames, (remotePath as NSString).lastPathComponent.utf8.count > 250 else {
+            return nil
+        }
+
+        return NKError(statusCode: 400, fallbackDescription: "Filename is too long")
+    }
+
     public var uploadResponseOcId: String?
     public var enforceUploadIfMatch = true
 
@@ -932,6 +943,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         options: NKRequestOptions = .init(),
         taskHandler _: @escaping (URLSessionTask) -> Void = { _ in }
     ) async -> (account: String, ocId: String?, date: NSDate?, error: NKError) {
+        if let refusal = refusal(of: remotePath) {
+            return (account.ncKitAccount, nil, nil, refusal)
+        }
+
         var itemName: String
         do {
             itemName = try name(from: remotePath)
@@ -987,6 +1002,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         lastUploadIfNoneMatchHeader = options.customHeader?["If-None-Match"]
         lastUploadChecksumHeader = options.customHeader?["OC-Checksum"]
         lastUploadIfHeader = options.customHeader?["If"]
+
+        if let refusal = refusal(of: remotePath) {
+            return (account.ncKitAccount, nil, nil, nil, 0, nil, refusal)
+        }
 
         if let uploadRequest {
             requestHandler(uploadRequest)
@@ -1407,6 +1426,10 @@ public class MockRemoteInterface: RemoteInterface, @unchecked Sendable {
         print("Moving \(remotePathSource) to \(remotePathDestination)")
         lastMoveRemotePathSource = remotePathSource
         lastMoveIfMatchHeader = options.customHeader?["If-Match"]
+
+        if let refusal = refusal(of: remotePathDestination) {
+            return (account.ncKitAccount, nil, refusal)
+        }
 
         let isTrashed = remotePathSource.hasPrefix(account.trashUrl)
         let isTrashing = remotePathDestination.hasPrefix(account.trashUrl)
