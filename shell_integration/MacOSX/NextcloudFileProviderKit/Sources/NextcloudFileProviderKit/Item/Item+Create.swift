@@ -449,7 +449,10 @@ public extension Item {
         // item stays on this Mac as it is.
         let itemTemplate: NSFileProviderItem
 
-        if ServerFileName.isTooLong(template.filename), ServerFileName.refuses(account: account.ncKitAccount) || wasShortened(template, dbManager: dbManager) {
+        // An upload under the long name which was cut off is finished under that name, not begun anew under another.
+        let longNameIsUnderWay = dbManager.pendingCreateUpload(itemIdentifier: tempId)?.remotePath == parentItemRemotePath + "/" + template.filename
+
+        if ServerFileName.isTooLong(template.filename), !longNameIsUnderWay, ServerFileName.refuses(account: account.ncKitAccount) || wasShortened(template, dbManager: dbManager) {
             let givenPath = parentItemRelativePath + "/" + template.filename
             var ignored = ignoredFiles?.isExcluded(givenPath) ?? false
 
@@ -464,6 +467,19 @@ public extension Item {
             if ignored {
                 itemTemplate = template
             } else if let fitted = await fitting(template, folder: parentItemRemotePath, isIgnored: { ignoredFiles?.isExcluded(parentItemRelativePath + "/" + $0) ?? false }, account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: log) {
+                // A rule of the folder may ignore the shorter name while it lets the long one through: such an item
+                // is left as it is and told as not synchronized, not taken out of synchronization unasked.
+                if fitted.filename != template.filename, let folderRules {
+                    do {
+                        if try await folderRules.isIgnored(relativePath: parentItemRelativePath + "/" + fitted.filename, isDirectory: template.contentType?.conforms(to: .directory) ?? false) {
+                            logger.error("The shortened name is ignored by a rule of its folder.", [.name: fitted.filename])
+                            return (nil, NSFileProviderError(.cannotSynchronize))
+                        }
+                    } catch {
+                        return (nil, NSFileProviderError(.serverUnreachable))
+                    }
+                }
+
                 itemTemplate = fitted
             } else {
                 return (nil, NSFileProviderError(.serverUnreachable))

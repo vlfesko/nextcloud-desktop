@@ -1093,20 +1093,10 @@ public extension Item {
         exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil,
         serverVersionKept: (@Sendable () -> Void)? = nil
     ) async -> (Item?, Error?) {
-        func attempt() async -> (Item?, Error?) {
-            await modifyOnce(itemTarget: target, baseVersion: baseVersion, changedFields: changedFields, contents: newContents, options: options, request: request, ignoredFiles: ignoredFiles, domain: domain, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, exclusionMarkerWriter: exclusionMarkerWriter, serverVersionKept: serverVersionKept)
-        }
-
-        // A rename the server has just refused for the length of the name is tried once more, to a shorter one.
-        // Only a refusal of this very name counts: another request may meet one at the same time.
-        let answer = ServerFileName.Answer()
-        let first = await ServerFileName.$answer.withValue(answer) { await attempt() }
-
-        guard first.1 != nil, answer.refused, !progress.isCancelled else {
-            return first
-        }
-
-        return await attempt()
+        // A rename which the server refuses for the length of the name is not tried again here: the refusal is
+        // remembered, and the request the system sends next is a rename to a shorter name. Trying again here would
+        // do anew what the first try has done already, such as taking the item out of the trash.
+        await modifyOnce(itemTarget: target, baseVersion: baseVersion, changedFields: changedFields, contents: newContents, options: options, request: request, ignoredFiles: ignoredFiles, domain: domain, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, exclusionMarkerWriter: exclusionMarkerWriter, serverVersionKept: serverVersionKept)
     }
 
     private func modifyOnce(

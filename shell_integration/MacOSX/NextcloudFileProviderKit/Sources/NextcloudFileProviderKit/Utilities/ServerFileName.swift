@@ -202,7 +202,7 @@ extension Item {
         let identifier = own ?? item.itemIdentifier.rawValue
         let parent = item.parentItemIdentifier.rawValue
 
-        if let given = dbManager.shortenedName(itemIdentifier: identifier), given.original == original, given.parent == parent, !ServerFileName.isTooLong(given.name) {
+        if let given = dbManager.shortenedName(itemIdentifier: identifier), given.original == original, given.parent == parent, !ServerFileName.isTooLong(given.name), !isIgnored(given.name) {
             return RenamedTemplate(item, filename: given.name)
         }
 

@@ -605,8 +605,16 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         let item = Item(metadata: itemMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
         let target = Item(metadata: targetMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
 
+        // The server is asked with the name as it is, and refuses; the request which follows is for a shorter name.
+        ServerFileName.forgetRefusals()
+        let (refused, refusal) = await item.modify(itemTarget: target, changedFields: [.filename], contents: nil, dbManager: Self.dbManager)
+        XCTAssertNil(refused)
+        XCTAssertNotNil(refusal)
+        XCTAssertTrue(ServerFileName.refuses(account: Self.account.ncKitAccount))
+
         let (modified, error) = await item.modify(itemTarget: target, changedFields: [.filename], contents: nil, dbManager: Self.dbManager)
         let expected = String(repeating: "я", count: 122) + "~1.txt"
+        ServerFileName.forgetRefusals()
 
         XCTAssertNil(error)
         XCTAssertEqual(modified?.filename, expected)
