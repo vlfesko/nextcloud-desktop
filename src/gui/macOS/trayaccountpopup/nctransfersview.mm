@@ -385,8 +385,24 @@ Pending pendingFor(NSString *domainIdentifier)
     }
 
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-        if (urls.count > 0) {
-            [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:urls];
+        // Finder opens a window for each folder: the first few folders are shown, the rest once these are dealt with.
+        static const NSUInteger shownFolders = 5;
+        auto folders = [NSMutableOrderedSet<NSString *> orderedSet];
+        auto shown = [NSMutableArray<NSURL *> array];
+
+        for (NSURL *url in urls) {
+            auto folder = url.URLByDeletingLastPathComponent.path;
+            if (![folders containsObject:folder]) {
+                if (folders.count == shownFolders) {
+                    continue;
+                }
+                [folders addObject:folder];
+            }
+            [shown addObject:url];
+        }
+
+        if (shown.count > 0) {
+            [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:shown];
         }
     });
 }
