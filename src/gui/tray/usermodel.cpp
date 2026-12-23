@@ -1847,7 +1847,8 @@ void User::forceSyncNow() const
             // by signalling the working-set enumerator; the OS then drives the extension's
             // `enumerator(for: .workingSet)` → `enumerateChanges()` flow, which performs the
             // actual remote reconciliation. See nextcloud/desktop#9909.
-            fileProvider->domainManager()->signalEnumeratorChanged(_account->account().data());
+            // The items which the system holds back after an error are asked for again too.
+            fileProvider->domainManager()->retryHeldItems(_account->account().data());
             return;
         }
     }

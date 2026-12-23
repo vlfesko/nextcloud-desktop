@@ -851,6 +851,16 @@ import OSLog
             }
         }
 
+        // What the system held back after one of these errors is tried again from the start of the extension.
+        // The excluded items are left out: the system offers them again when the ignore rules change.
+        for code in [NSFileProviderError.Code.serverUnreachable, .cannotSynchronize, .insufficientQuota] {
+            manager.signalErrorResolved(NSFileProviderError(code)) { error in
+                if error != nil {
+                    self.logger.error("Could not ask the system to try the held items again.", [.error: error?.localizedDescription])
+                }
+            }
+        }
+
         logger.debug("Signalling enumerators.")
         notifyChange()
 

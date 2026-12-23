@@ -541,6 +541,47 @@ void FileProviderDomainManager::signalEnumeratorChanged(const Account * const ac
     d->signalEnumerator(domain);
 }
 
+void FileProviderDomainManager::retryHeldItems(const Account * const account)
+{
+    if (!d) {
+        return;
+    }
+
+    Q_ASSERT(account);
+    NSFileProviderDomain * const domain = domainForAccount(account);
+
+    if (!domain) {
+        return;
+    }
+
+    NSFileProviderManager * const manager = [NSFileProviderManager managerForDomain:domain];
+
+    if (!manager) {
+        return;
+    }
+
+    const auto domainIdentifier = QString::fromNSString(domain.identifier);
+    qCInfo(lcMacFileProviderDomainManager) << "Asking the system to try the held items again for domain" << domainIdentifier;
+
+    // The errors for which the system accepts this, as the header of `signalErrorResolved:completionHandler:` lists them.
+    for (const NSNumber * const code in @[@(NSFileProviderErrorNotAuthenticated),
+                                          @(NSFileProviderErrorInsufficientQuota),
+                                          @(NSFileProviderErrorServerUnreachable),
+                                          @(NSFileProviderErrorCannotSynchronize),
+                                          @(NSFileProviderErrorExcludedFromSync)]) {
+        NSError * const held = [NSError errorWithDomain:NSFileProviderErrorDomain code:code.integerValue userInfo:nil];
+        [manager signalErrorResolved:held completionHandler:^(NSError * const error) {
+            if (error) {
+                qCWarning(lcMacFileProviderDomainManager) << "The system did not take the held items of error" << code.integerValue
+                                                          << "for domain" << domainIdentifier
+                                                          << ":" << QString::fromNSString(error.localizedDescription);
+            }
+        }];
+    }
+
+    d->signalEnumerator(domain);
+}
+
 QString FileProviderDomainManager::userVisibleUrlForDomainIdentifier(const QString &domainIdentifier) const
 {
     if (!d || domainIdentifier.isEmpty()) {
