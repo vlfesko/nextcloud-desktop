@@ -58,6 +58,13 @@ public:
      */
     [[nodiscard]] QString transfers(const QString &domainIdentifier) const;
 
+    /**
+     * @brief Until when a file provider domain last said its synchronization is paused.
+     * @param domainIdentifier The file provider domain identifier.
+     * @return Seconds since 1970; 0 when it is not paused, -1 when the pause has no end.
+     */
+    [[nodiscard]] double pausedUntil(const QString &domainIdentifier) const;
+
 public Q_SLOTS:
     /**
      * @brief Keeps a transfers report of a file provider domain and tells the listeners.
@@ -166,6 +173,12 @@ Q_SIGNALS:
      */
     void transfersChanged(const QString &domainIdentifier);
 
+    /**
+     * @brief Emitted when a file provider domain's synchronization was paused, resumed, or paused until another time.
+     * @param domainIdentifier The file provider domain identifier of the account.
+     */
+    void pauseChanged(const QString &domainIdentifier);
+
 private:
     class MacImplementation;
     std::unique_ptr<MacImplementation> d;
@@ -173,6 +186,7 @@ private:
     mutable QReadWriteLock _syncStatusLock;
     QHash<QString, SyncResult::Status> _latestReceivedSyncStatus;
     QHash<QString, QString> _transfers; //!< By domain identifier; read and written on the main thread only.
+    QHash<QString, double> _pausedUntil; //!< By domain identifier, from the same reports; main thread only.
 };
 
 } // namespace Mac

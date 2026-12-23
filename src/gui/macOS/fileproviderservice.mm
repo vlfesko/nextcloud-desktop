@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "fileproviderservice.h"
 
 #import <Foundation/Foundation.h>
@@ -317,6 +319,19 @@ void FileProviderService::setTransfers(const QString &domainIdentifier, const QS
 {
     _transfers.insert(domainIdentifier, transfers);
     Q_EMIT transfersChanged(domainIdentifier);
+
+    // The tray icon follows the pause, and must not be worked out anew with every report of a running transfer.
+    const auto until = QJsonDocument::fromJson(transfers.toUtf8()).object().value(QStringLiteral("pausedUntil")).toDouble();
+
+    if (_pausedUntil.value(domainIdentifier) != until) {
+        _pausedUntil.insert(domainIdentifier, until);
+        Q_EMIT pauseChanged(domainIdentifier);
+    }
+}
+
+double FileProviderService::pausedUntil(const QString &domainIdentifier) const
+{
+    return _pausedUntil.value(domainIdentifier);
 }
 
 void FileProviderService::setLatestReceivedSyncStatus(const QString &userId, SyncResult::Status status)

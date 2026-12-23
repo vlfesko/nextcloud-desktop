@@ -55,6 +55,9 @@
 #include "cloudproviders/cloudprovidermanager.h"
 #endif
 
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QLocale>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
@@ -145,6 +148,7 @@ ownCloudGui::ownCloudGui(Application *parent)
 
 #ifdef BUILD_FILE_PROVIDER_MODULE
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::syncStateChanged, this, &ownCloudGui::slotComputeOverallSyncStatus);
+    connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::pauseChanged, this, &ownCloudGui::slotComputeOverallSyncStatus);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::showFileActionsDialog, _tray.data(), &Systray::slotShowFileProviderFileActionsDialog);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::showUnifiedSharingDialog, _tray.data(), &Systray::slotShowFileProviderUnifiedSharingDialog);
     connect(Mac::FileProvider::instance()->service(), &Mac::FileProviderService::openItemInBrowserRequested, this, &ownCloudGui::slotOpenItemInBrowserFromFileProvider);
@@ -361,6 +365,8 @@ void ownCloudGui::slotComputeOverallSyncStatus()
     QList<QString> syncingFileProviderAccounts;
     QList<QString> successFileProviderAccounts;
     QList<QString> idleFileProviderAccounts;
+    // Not 0 once an account's synchronization is paused: the end of that pause, or -1 for a pause without one.
+    double fileProviderPausedUntil = 0.0;
 
     for (const auto &accountState : allAccounts) {
         const auto account = accountState->account();
@@ -381,6 +387,9 @@ void ownCloudGui::slotComputeOverallSyncStatus()
             // domain might just be coming up. Only proper failure states (`Error`/`SetupError`)
             // earn the red icon.
             problemFileProviderAccounts.append(accountTooltipLabel);
+        } else if (const auto until = fileProvider->service()->pausedUntil(accountFpId); until != 0.0) {
+            // A paused account transfers nothing, whatever it last said of its state.
+            fileProviderPausedUntil = until;
         } else {
             switch (fileProvider->service()->latestReceivedSyncStatusForAccount(accountState->account())) {
             case SyncResult::Undefined:
@@ -452,6 +461,28 @@ void ownCloudGui::slotComputeOverallSyncStatus()
         _tray->setToolTip(tr("Account synchronization is disabled"));
         return;
     }
+
+#ifdef BUILD_FILE_PROVIDER_MODULE
+    // The pause is one for all accounts kept by the file provider extension. Folders synchronized the classic way
+    // have their own, and the pause icon would hide that they still run.
+    const auto folders = FolderMan::instance()->map();
+    const auto classicRuns = std::any_of(folders.cbegin(), folders.cend(), [](const Folder *folder) { return !folder->syncPaused(); });
+
+    if (fileProviderPausedUntil != 0.0 && !classicRuns) {
+        _tray->setIcon(Theme::instance()->syncStateIcon(SyncResult::Paused, true));
+
+        if (fileProviderPausedUntil < 0.0) {
+            _tray->setToolTip(QCoreApplication::translate("MacCloudStatus", "Synchronization is paused"));
+        } else {
+            const auto until = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(fileProviderPausedUntil));
+            const auto sameDay = until.date() == QDate::currentDate();
+            _tray->setToolTip(QCoreApplication::translate("MacCloudStatus", "Synchronization is paused until %1")
+                                  .arg(QLocale().toString(until, sameDay ? QLocale().timeFormat(QLocale::ShortFormat) : QLocale().dateTimeFormat(QLocale::ShortFormat))));
+        }
+
+        return;
+    }
+#endif
 
     // display the info of the least successful sync (eg. do not just display the result of the latest sync)
     QString trayMessage;
