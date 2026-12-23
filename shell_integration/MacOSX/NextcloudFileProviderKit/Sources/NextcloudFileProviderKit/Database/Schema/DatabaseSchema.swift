@@ -262,7 +262,9 @@ enum DatabaseSchema {
             }
 
             // The files which got another version from an attribute before this was kept: every save of them has
-            // been refused since. One which is locked may have its version from the lock, and is left out.
+            // been refused since. One which is locked may have its version from the lock, and is left out. A file
+            // locked and unlocked before cannot be told apart here; this client had run for a day on one Mac when
+            // this was written, and had not locked a file yet.
             try db.execute(sql: """
             INSERT INTO attributeVersion (account, ocId, etag)
             SELECT account, ocId, etag FROM itemMetadata

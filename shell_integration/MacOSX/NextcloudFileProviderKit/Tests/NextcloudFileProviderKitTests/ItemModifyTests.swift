@@ -2793,25 +2793,35 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(modified?.metadata.etag, remote.versionIdentifier)
     }
 
-    /// A version the file got from a lock may stand for contents of another client: a save is not sent against it.
-    func testContentsSavedAfterALockAreNotSentAgainstTheVersionOfTheLock() async throws {
+    /// A version the file got from a lock may stand for contents of another client. An attribute recorded after the
+    /// lock gives yet another version, which proves nothing about those contents: a save is not sent against it.
+    func testContentsSavedAfterALockAndAnAttributeAreNotSentAgainstTheServersVersion() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem, rootTrashItem: rootTrashItem)
         let (item, remote) = makeSyncedFile(.init(), remoteInterface: remoteInterface)
         var locked = item.metadata
         locked.fileProviderContentVersion = locked.etag
         locked.etag = "after-lock"
         remote.versionIdentifier = "after-lock"
+        remote.data = Data("another client's".utf8)
         Self.dbManager.addItemMetadata(locked)
         let known = Item(metadata: locked, parentItemIdentifier: item.parentItemIdentifier, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
 
+        let executable = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: .data, fileSystemFlags: [.userReadable, .userWritable, .userExecutable])
+        let (marked, markError) = await known.modify(itemTarget: executable, changedFields: [.fileSystemFlags], contents: nil, dbManager: Self.dbManager)
+        XCTAssertNil(markError)
+        let attributed = try XCTUnwrap(marked)
+        let serverVersion = remote.versionIdentifier
+        XCTAssertNotEqual(serverVersion, "after-lock")
+        XCTAssertEqual(attributed.metadata.etag, serverVersion)
+        XCTAssertNil(Self.dbManager.attributeVersion(ocId: attributed.metadata.ocId))
+
         let saved = FileManager.default.temporaryDirectory.appendingPathComponent("saved-after-lock")
         try Data("saved by an app".utf8).write(to: saved)
-        let target = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: .data)
 
-        _ = await known.modify(itemTarget: target, baseVersion: known.itemVersion, changedFields: [.contents], contents: saved, dbManager: Self.dbManager)
+        _ = await attributed.modify(itemTarget: executable, baseVersion: attributed.itemVersion, changedFields: [.contents], contents: saved, dbManager: Self.dbManager)
 
-        XCTAssertNotEqual(remoteInterface.lastUploadIfMatchHeader, "\"after-lock\"")
-        XCTAssertNotEqual(remote.data, Data("saved by an app".utf8))
+        XCTAssertNotEqual(remoteInterface.lastUploadIfMatchHeader, "\"\(serverVersion)\"")
+        XCTAssertEqual(remote.data, Data("another client's".utf8))
     }
 
     func testModifyRetargetsSymbolicLink() async {

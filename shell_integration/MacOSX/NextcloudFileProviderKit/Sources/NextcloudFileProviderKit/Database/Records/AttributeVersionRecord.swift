@@ -29,6 +29,12 @@ extension FilesDatabaseManager {
         } ?? nil
     }
 
+    func forgetAttributeVersion(ocId: String) {
+        _ = write("Could not forget the version an attribute gave.", [.item: ocId]) { db in
+            try db.execute(sql: "DELETE FROM attributeVersion WHERE account = ? AND ocId = ?", arguments: [account.ncKitAccount, ocId])
+        }
+    }
+
     func keepAttributeVersion(_ etag: String, ocId: String) {
         _ = write("Could not keep the version an attribute gave.", [.item: ocId]) { db in
             try AttributeVersionRecord(account: account.ncKitAccount, ocId: ocId, etag: etag).save(db)
