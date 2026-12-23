@@ -8801,5 +8801,9 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <source>and %n more</source>
         <translation><numerusform>і ще %n</numerusform><numerusform>і ще %n</numerusform><numerusform>і ще %n</numerusform><numerusform>і ще %n</numerusform></translation>
     </message>
+    <message>
+        <source>Show not synchronized in Finder</source>
+        <translation>Показати несинхронізовані у Finder</translation>
+    </message>
 </context>
 </TS>

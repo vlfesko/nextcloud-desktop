@@ -20,6 +20,14 @@ public final class TransferBoard: @unchecked Sendable {
             public var speed: Int64
         }
 
+        /// Where an item is, for showing it in Finder: its own identifier, or for one which the server never took,
+        /// the identifier of its folder; the other is empty.
+        public struct Place: Codable, Equatable, Sendable {
+            public var name: String
+            public var item: String
+            public var parent: String
+        }
+
         /// The first transfers in the order they started, at most ``TransferBoard/listed``.
         public var transfers: [Transfer]
         /// All transfers running, listed or not.
@@ -28,6 +36,8 @@ public final class TransferBoard: @unchecked Sendable {
         public var downloadSpeed: Int64
         /// Names of the items whose last request failed, newest last.
         public var failed: [String]
+        /// The same items in the same order, with where they are.
+        public var failedPlaces: [Place]
         /// Seconds since 1970 until which synchronization is paused; 0 when it is not, -1 when it has no end.
         public var pausedUntil: Double
     }
@@ -41,6 +51,7 @@ public final class TransferBoard: @unchecked Sendable {
         let key: String
         let name: String
         let upload: Bool
+        let parent: String?
         let bytes: Int64
         let progress: Progress?
         let order: Int
@@ -58,7 +69,7 @@ public final class TransferBoard: @unchecked Sendable {
     private var uploadSpeed: Int64 = 0
     private var downloadSpeed: Int64 = 0
     /// The items whose last request failed: what tells them apart, and their name.
-    private var failed: [(key: String, name: String)] = []
+    private var failed: [(key: String, name: String, parent: String?)] = []
     private var paused: Double = 0
     private var report: (@Sendable (String) -> Void)?
     private var timer: DispatchSourceTimer?
@@ -77,13 +88,15 @@ public final class TransferBoard: @unchecked Sendable {
     ///
     /// Enters a transfer.
     ///
-    /// - Parameter key: What tells the item apart from others of the same name, such as its identifier or its place.
+    /// - Parameters:
+    ///   - key: What tells the item apart from others of the same name: its identifier, or its place when it has none.
+    ///   - parent: The identifier of its folder, for an item which the server does not know yet. Then `key` is no identifier.
     ///
-    public func start(_ id: UUID, key: String, name: String, upload: Bool, bytes: Int64, progress: Progress?) {
+    public func start(_ id: UUID, key: String, name: String, upload: Bool, parent: String? = nil, bytes: Int64, progress: Progress?) {
         lock.lock()
         order += 1
         changes += 1
-        entries[id] = Entry(key: key, name: name, upload: upload, bytes: min(max(bytes, 0), Self.largest), progress: progress, order: order)
+        entries[id] = Entry(key: key, name: name, upload: upload, parent: parent, bytes: min(max(bytes, 0), Self.largest), progress: progress, order: order)
 
         if timer == nil {
             let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -109,7 +122,7 @@ public final class TransferBoard: @unchecked Sendable {
         failed.removeAll { $0.key == entry.key }
 
         if didFail {
-            failed.append((entry.key, entry.name))
+            failed.append((entry.key, entry.name, entry.parent))
             failed.removeFirst(max(failed.count - Self.remembered, 0))
         } else if entry.upload {
             endedUpload += max(entry.bytes - entry.done, 0)
@@ -205,6 +218,7 @@ public final class TransferBoard: @unchecked Sendable {
             uploadSpeed: uploadSpeed,
             downloadSpeed: downloadSpeed,
             failed: failed.map(\.name),
+            failedPlaces: failed.map { Snapshot.Place(name: $0.name, item: $0.parent == nil ? $0.key : "", parent: $0.parent ?? "") },
             pausedUntil: paused
         )
     }

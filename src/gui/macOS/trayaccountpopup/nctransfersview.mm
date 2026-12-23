@@ -209,6 +209,8 @@ Pending pendingFor(NSString *domainIdentifier)
     NSTextField *_more;
     NSView *_failedRow;
     NSTextField *_failed;
+    NCActionRow *_revealRow;
+    NSArray<NSDictionary<NSString *, NSString *> *> *_failedPlaces; //!< name, item, parent of what is not synchronized.
     NSStackView *_pauseStack;
     NSString *_pauseShown; //!< Which pause rows are there now, so they are built again only when that changes.
     BOOL _pauseChoice;     //!< The four lengths of a pause are shown.
@@ -298,6 +300,13 @@ Pending pendingFor(NSString *domainIdentifier)
     _failedRow.hidden = YES;
     [_stack addArrangedSubview:_failedRow];
 
+    __weak NCTransfersView *revealing = self;
+    _revealRow = [self pauseRowWithTitle:tr("Show not synchronized in Finder") symbol:QStringLiteral("folder") action:^{
+        [revealing revealFailed];
+    }];
+    _revealRow.hidden = YES;
+    [_stack addArrangedSubview:_revealRow];
+
     _pauseStack = [[NSStackView alloc] init];
     _pauseStack.orientation = NSUserInterfaceLayoutOrientationVertical;
     _pauseStack.alignment = NSLayoutAttributeLeading;
@@ -335,6 +344,51 @@ Pending pendingFor(NSString *domainIdentifier)
     if (_connection) {
         QObject::disconnect(_connection);
     }
+}
+
+/// Opens the folders of the items which are not synchronized and selects them, so they can be renamed or moved.
+- (void)revealFailed
+{
+    NSArray<NSDictionary<NSString *, NSString *> *> *places = [_failedPlaces copy];
+    const auto manager = OCC::Mac::FileProviderUtils::managerForDomainIdentifier(QString::fromNSString(_domainIdentifier));
+    if (places.count == 0 || manager == nil) {
+        return;
+    }
+
+    auto urls = [NSMutableArray<NSURL *> array];
+    auto group = dispatch_group_create();
+
+    for (NSDictionary<NSString *, NSString *> *place in places) {
+        // An item which the server never took has no identifier of its own to ask with: it is found in its folder.
+        const auto inFolder = place[@"parent"].length > 0;
+        auto identifier = inFolder ? place[@"parent"] : place[@"item"];
+        if (identifier.length == 0) {
+            continue;
+        }
+
+        dispatch_group_enter(group);
+        [manager getUserVisibleURLForItemIdentifier:identifier completionHandler:^(NSURL *url, NSError *) {
+            if (url != nil) {
+                auto found = inFolder ? [url URLByAppendingPathComponent:place[@"name"]] : url;
+                // Renamed or moved since: its folder is still the place to look.
+                if (inFolder && ![NSFileManager.defaultManager fileExistsAtPath:found.path]) {
+                    found = url;
+                }
+                @synchronized(urls) {
+                    if (![urls containsObject:found]) {
+                        [urls addObject:found];
+                    }
+                }
+            }
+            dispatch_group_leave(group);
+        }];
+    }
+
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        if (urls.count > 0) {
+            [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:urls];
+        }
+    });
 }
 
 - (void)pauseUntil:(double)timestamp
@@ -424,6 +478,18 @@ Pending pendingFor(NSString *domainIdentifier)
     for (const auto &name : snapshot.value(QStringLiteral("failed")).toArray()) {
         failed.append(name.toString());
     }
+
+    auto places = [NSMutableArray<NSDictionary<NSString *, NSString *> *> array];
+    for (const auto &value : snapshot.value(QStringLiteral("failedPlaces")).toArray()) {
+        const auto place = value.toObject();
+        [places addObject:@{
+            @"name": place.value(QStringLiteral("name")).toString().toNSString(),
+            @"item": place.value(QStringLiteral("item")).toString().toNSString(),
+            @"parent": place.value(QStringLiteral("parent")).toString().toNSString(),
+        }];
+    }
+    _failedPlaces = places;
+    _revealRow.hidden = places.count == 0;
 
     const auto pending = pendingFor(_domainIdentifier);
     const auto filesLeft = qMax<qint64>(pending.files, count);

@@ -431,7 +431,7 @@ import OSLog
         }
 
         let progress = Progress()
-        transfers.start(actionId, key: itemTemplate.parentItemIdentifier.rawValue + "/" + itemTemplate.filename, name: itemTemplate.filename, upload: true, bytes: url == nil ? 0 : itemTemplate.documentSize??.int64Value ?? 0, progress: progress)
+        transfers.start(actionId, key: itemTemplate.parentItemIdentifier.rawValue + "/" + itemTemplate.filename, name: itemTemplate.filename, upload: true, parent: itemTemplate.parentItemIdentifier.rawValue, bytes: url == nil ? 0 : itemTemplate.documentSize??.int64Value ?? 0, progress: progress)
         createUploadJournalCleanup.createStarted()
         Task {
             defer { createUploadJournalCleanup.createFinished() }

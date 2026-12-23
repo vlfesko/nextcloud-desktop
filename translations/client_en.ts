@@ -8631,5 +8631,9 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <source>and %n more</source>
         <translation><numerusform>and %n more</numerusform><numerusform>and %n more</numerusform></translation>
     </message>
+    <message>
+        <source>Show not synchronized in Finder</source>
+        <translation>Show not synchronized in Finder</translation>
+    </message>
 </context>
 </TS>

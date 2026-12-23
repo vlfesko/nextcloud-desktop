@@ -127,4 +127,19 @@ private final class Told: @unchecked Sendable {
     private var texts: [String] = []
     var all: [String] { lock.withLock { texts } }
     func add(_ text: String) { lock.withLock { texts.append(text) } }
+
+    @Test func aFailedItemIsToldWithItsPlace() {
+        let board = TransferBoard()
+        let known = UUID()
+        let new = UUID()
+        board.start(known, key: "item-1", name: "a.txt", upload: true, bytes: 1, progress: nil)
+        board.start(new, key: "folder-1/b.txt", name: "b.txt", upload: true, parent: "folder-1", bytes: 1, progress: nil)
+        board.finish(known, failed: true)
+        board.finish(new, failed: true)
+
+        #expect(board.sample(after: 0).failedPlaces == [
+            .init(name: "a.txt", item: "item-1", parent: ""),
+            .init(name: "b.txt", item: "", parent: "folder-1"),
+        ])
+    }
 }
