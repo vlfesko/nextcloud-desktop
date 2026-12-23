@@ -1093,10 +1093,19 @@ public extension Item {
         exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil,
         serverVersionKept: (@Sendable () -> Void)? = nil
     ) async -> (Item?, Error?) {
-        // A rename which the server refuses for the length of the name is not tried again here: the refusal is
-        // remembered, and the request the system sends next is a rename to a shorter name. Trying again here would
-        // do anew what the first try has done already, such as taking the item out of the trash.
-        await modifyOnce(itemTarget: target, baseVersion: baseVersion, changedFields: changedFields, contents: newContents, options: options, request: request, ignoredFiles: ignoredFiles, domain: domain, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, exclusionMarkerWriter: exclusionMarkerWriter, serverVersionKept: serverVersionKept)
+        // A rename which the server refuses for the length of the name is not tried again here: that would do anew
+        // what the first try has done already, such as taking the item out of the trash. The refusal is remembered,
+        // and the error is one the system answers with the same request again, which is then a rename to a shorter name.
+        let answer = ServerFileName.Answer()
+        let result = await ServerFileName.$answer.withValue(answer) {
+            await modifyOnce(itemTarget: target, baseVersion: baseVersion, changedFields: changedFields, contents: newContents, options: options, request: request, ignoredFiles: ignoredFiles, domain: domain, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, exclusionMarkerWriter: exclusionMarkerWriter, serverVersionKept: serverVersionKept)
+        }
+
+        guard result.1 != nil, answer.refused, !progress.isCancelled else {
+            return result
+        }
+
+        return (nil, CocoaError(.fileWriteUnknown))
     }
 
     private func modifyOnce(

@@ -609,7 +609,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         ServerFileName.forgetRefusals()
         let (refused, refusal) = await item.modify(itemTarget: target, changedFields: [.filename], contents: nil, dbManager: Self.dbManager)
         XCTAssertNil(refused)
-        XCTAssertNotNil(refusal)
+        XCTAssertEqual((refusal as? CocoaError)?.code, .fileWriteUnknown)
         XCTAssertTrue(ServerFileName.refuses(account: Self.account.ncKitAccount))
 
         let (modified, error) = await item.modify(itemTarget: target, changedFields: [.filename], contents: nil, dbManager: Self.dbManager)

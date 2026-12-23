@@ -351,8 +351,8 @@ public extension Item {
         appProxy: (any AppProtocol)? = nil,
         log: any FileProviderLogging
     ) async -> (Item?, Error?) {
-        func attempt() async -> (Item?, Error?) {
-            await createOnce(basedOn: template, fields: fields, contents: url, options: options, request: request, domain: domain, account: account, remoteInterface: remoteInterface, ignoredFiles: ignoredFiles, folderRules: folderRules, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, log: log)
+        func attempt(refused: Bool = false) async -> (Item?, Error?) {
+            await createOnce(refused: refused, basedOn: template, fields: fields, contents: url, options: options, request: request, domain: domain, account: account, remoteInterface: remoteInterface, ignoredFiles: ignoredFiles, folderRules: folderRules, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, log: log)
         }
 
         // Only a refusal of this very name counts: another request may meet one at the same time.
@@ -363,10 +363,11 @@ public extension Item {
             return first
         }
 
-        return await attempt()
+        return await attempt(refused: true)
     }
 
     private static func createOnce(
+        refused: Bool,
         basedOn template: NSFileProviderItem,
         fields _: NSFileProviderItemFields = NSFileProviderItemFields(),
         contents url: URL?,
@@ -449,10 +450,12 @@ public extension Item {
         // item stays on this Mac as it is.
         let itemTemplate: NSFileProviderItem
 
-        // An upload under the long name which was cut off is finished under that name, not begun anew under another.
+        // An upload under the long name which was cut off is finished under that name, not begun anew under another,
+        // unless the server has just refused this very name: then nothing of it is there to finish.
         let longNameIsUnderWay = dbManager.pendingCreateUpload(itemIdentifier: tempId)?.remotePath == parentItemRemotePath + "/" + template.filename
+        let shortens = refused || (!longNameIsUnderWay && (ServerFileName.refuses(account: account.ncKitAccount) || wasShortened(template, dbManager: dbManager)))
 
-        if ServerFileName.isTooLong(template.filename), !longNameIsUnderWay, ServerFileName.refuses(account: account.ncKitAccount) || wasShortened(template, dbManager: dbManager) {
+        if ServerFileName.isTooLong(template.filename), shortens {
             let givenPath = parentItemRelativePath + "/" + template.filename
             var ignored = ignoredFiles?.isExcluded(givenPath) ?? false
 
@@ -467,19 +470,6 @@ public extension Item {
             if ignored {
                 itemTemplate = template
             } else if let fitted = await fitting(template, folder: parentItemRemotePath, isIgnored: { ignoredFiles?.isExcluded(parentItemRelativePath + "/" + $0) ?? false }, account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: log) {
-                // A rule of the folder may ignore the shorter name while it lets the long one through: such an item
-                // is left as it is and told as not synchronized, not taken out of synchronization unasked.
-                if fitted.filename != template.filename, let folderRules {
-                    do {
-                        if try await folderRules.isIgnored(relativePath: parentItemRelativePath + "/" + fitted.filename, isDirectory: template.contentType?.conforms(to: .directory) ?? false) {
-                            logger.error("The shortened name is ignored by a rule of its folder.", [.name: fitted.filename])
-                            return (nil, NSFileProviderError(.cannotSynchronize))
-                        }
-                    } catch {
-                        return (nil, NSFileProviderError(.serverUnreachable))
-                    }
-                }
-
                 itemTemplate = fitted
             } else {
                 return (nil, NSFileProviderError(.serverUnreachable))
