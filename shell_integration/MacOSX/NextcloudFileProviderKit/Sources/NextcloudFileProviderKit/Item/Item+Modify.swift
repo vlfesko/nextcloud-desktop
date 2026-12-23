@@ -1101,7 +1101,11 @@ public extension Item {
             await modifyOnce(itemTarget: target, baseVersion: baseVersion, changedFields: changedFields, contents: newContents, options: options, request: request, ignoredFiles: ignoredFiles, domain: domain, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, exclusionMarkerWriter: exclusionMarkerWriter, serverVersionKept: serverVersionKept)
         }
 
-        guard result.1 != nil, answer.refused, !progress.isCancelled else {
+        // Only where the next request does shorten the name: a move which keeps the name, or one to the trash, would
+        // be asked for again without end.
+        let nextShortens = changedFields.contains(.filename) && target.parentItemIdentifier != .trashContainer
+
+        guard result.1 != nil, answer.refused, nextShortens, !progress.isCancelled else {
             return result
         }
 
