@@ -591,6 +591,29 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         )
     }
 
+    func testARenameToANameTooLongForTheServerIsARenameToAShorterOne() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let itemMetadata = remoteItem.toItemMetadata(account: Self.account)
+        Self.dbManager.addItemMetadata(itemMetadata)
+
+        let long = String(repeating: "я", count: 160) + ".txt"
+        var targetMetadata = SendableItemMetadata(value: itemMetadata)
+        targetMetadata.name = long
+        targetMetadata.fileName = long
+        targetMetadata.fileNameView = long
+
+        let item = Item(metadata: itemMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+        let target = Item(metadata: targetMetadata, parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+
+        let (modified, error) = await item.modify(itemTarget: target, changedFields: [.filename], contents: nil, dbManager: Self.dbManager)
+        let expected = String(repeating: "я", count: 122) + "~1.txt"
+
+        XCTAssertNil(error)
+        XCTAssertEqual(modified?.filename, expected)
+        XCTAssertEqual(remoteItem.name, expected)
+        XCTAssertEqual(Self.dbManager.shortenedName(itemIdentifier: itemMetadata.ocId)?.name, expected)
+    }
+
     func testRetryMoveAndEditUsesRediscoveredFilename() async throws {
         let account = Self.account
         let dbManager = Self.dbManager

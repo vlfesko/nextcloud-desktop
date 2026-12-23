@@ -1091,16 +1091,26 @@ public extension Item {
         exclusionMarkerWriter: (@Sendable (String) -> Bool)? = nil,
         serverVersionKept: (@Sendable () -> Void)? = nil
     ) async -> (Item?, Error?) {
-        // A rename to a name too long for the server is a rename to that name cut to fit.
-        let itemTarget: NSFileProviderItem
+        // A rename to a name too long for the server is a rename to that name cut to fit, unless the item is ignored
+        // under the name it is given.
+        var itemTarget = target
 
-        if changedFields.contains(.filename) {
+        if changedFields.contains(.filename), ServerFileName.isTooLong(target.filename), target.parentItemIdentifier != .trashContainer {
             let folder = target.parentItemIdentifier == .rootContainer
                 ? account.davFilesUrl
                 : dbManager.directoryMetadata(ocId: target.parentItemIdentifier.rawValue)?.remotePath()
-            itemTarget = Self.fitting(target, folder: folder, own: itemIdentifier.rawValue, account: account, dbManager: dbManager, log: logger.log)
-        } else {
-            itemTarget = target
+
+            if let folder {
+                let ignored = account.filesRootRelativePath(for: folder + "/" + target.filename).map { ignoredFiles?.isExcluded($0) ?? false } ?? false
+
+                if !ignored {
+                    guard let fitted = await Self.fitting(target, folder: folder, own: itemIdentifier.rawValue, account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: logger.log) else {
+                        return (nil, NSFileProviderError(.serverUnreachable))
+                    }
+
+                    itemTarget = fitted
+                }
+            }
         }
 
         let changesRemoteItem = !changedFields.isDisjoint(with: [.contents, .filename, .parentItemIdentifier])

@@ -239,6 +239,18 @@ enum DatabaseSchema {
             }
         }
 
+        migrator.registerMigration("v3_shortenedName") { db in
+            try db.create(table: ShortenedNameRecord.databaseTableName, options: [.withoutRowID]) { table in
+                table.column("account", .text).notNull()
+                table.column("itemIdentifier", .text).notNull()
+                table.column("parent", .text).notNull()
+                table.column("original", .text).notNull()
+                table.column("name", .text).notNull()
+                table.column("givenAt", .double).notNull()
+                table.primaryKey(["account", "itemIdentifier"])
+            }
+        }
+
         return migrator
     }
 }

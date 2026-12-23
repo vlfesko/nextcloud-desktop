@@ -482,6 +482,53 @@ final class ItemCreateTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(rootItem.children.count { $0.name.hasSuffix(".skp") }, 2)
     }
 
+    func testARetryGetsTheShortNameGivenBeforeAndANameTheServerHasIsPassedOver() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let long = String(repeating: "ю", count: 160) + ".skp"
+        let stem = String(repeating: "ю", count: 122)
+
+        // The server has the first name already, and this Mac does not know of it.
+        let unknown = MockRemoteItem(identifier: "unknown", name: stem + "~1.skp", remotePath: Self.account.davFilesUrl + "/" + stem + "~1.skp", account: Self.account.ncKitAccount, username: Self.account.username, userId: Self.account.id, serverUrl: Self.account.serverUrl)
+        unknown.parent = rootItem
+        rootItem.children.append(unknown)
+
+        func template(_ identifier: String) -> Item {
+            Item(metadata: SendableItemMetadata(ocId: identifier, fileName: long, account: Self.account), parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+        }
+
+        func fitted(_ identifier: String) async -> String? {
+            await Item.fitting(template(identifier), folder: Self.account.davFilesUrl, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager, log: FileProviderLogMock())?.filename
+        }
+
+        let first = await fitted("retry-a")
+        XCTAssertEqual(first, stem + "~2.skp")
+
+        // The name on the server goes away: the same request still gets the name it was given.
+        rootItem.children.removeAll { $0 === unknown }
+        let again = await fitted("retry-a")
+        XCTAssertEqual(again, first)
+
+        // Another item of that name does not get a name given to the first, though nothing has it yet.
+        let other = await fitted("retry-b")
+        XCTAssertEqual(other, stem + "~1.skp")
+        let third = await fitted("retry-c")
+        XCTAssertEqual(third, stem + "~3.skp")
+    }
+
+    func testAnIgnoredFileKeepsItsLongName() async throws {
+        let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
+        let long = String(repeating: "я", count: 160) + ".ignore"
+        let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("long-ignored-file")
+        try Data("Hello world".utf8).write(to: tempUrl)
+
+        let template = Item(metadata: SendableItemMetadata(ocId: "long-ignored", fileName: long, account: Self.account), parentItemIdentifier: .rootContainer, account: Self.account, remoteInterface: remoteInterface, dbManager: Self.dbManager)
+        _ = await Item.create(basedOn: template, contents: tempUrl, account: Self.account, remoteInterface: remoteInterface, ignoredFiles: IgnoredFilesMatcher(ignoreList: ["*.ignore"], log: FileProviderLogMock()), progress: Progress(), dbManager: Self.dbManager, log: FileProviderLogMock())
+
+        XCTAssertNil(Self.dbManager.shortenedName(itemIdentifier: "long-ignored"))
+        XCTAssertNil(rootItem.children.first { $0.name.contains("~1") })
+        XCTAssertNil(rootItem.children.first { $0.name == long })
+    }
+
     func testCreateFile() async throws {
         let remoteInterface = MockRemoteInterface(account: Self.account, rootItem: rootItem)
         var fileItemMetadata = SendableItemMetadata(

@@ -106,31 +106,65 @@ extension Item {
     ///
     /// The item to create or rename, under a name the server takes.
     ///
-    /// - Parameters:
-    ///   - folder: The remote path of the folder the item goes to; without it nothing tells which names are taken.
-    ///   - own: The identifier of the item itself, whose present name is not in its way.
-    ///   - kept: A name given to this item before, in an upload which did not end: the same one is used again.
+    /// The name given is kept: a retry of the same request for the same name in the same folder gets it again, whatever
+    /// has become of the other names since. A new name is one which neither this Mac nor the server has in the folder.
     ///
-    static func fitting(_ item: NSFileProviderItem, folder: String?, own: String? = nil, kept: String? = nil, account: Account, dbManager: FilesDatabaseManager, log: any FileProviderLogging) -> NSFileProviderItem {
-        guard ServerFileName.isTooLong(item.filename) else {
+    /// - Parameters:
+    ///   - folder: The remote path of the folder the item goes to.
+    ///   - own: The identifier of an item which exists already and is renamed; its present name is not in its way.
+    /// - Returns: The item itself when its name fits; nil when the server could not be asked which names it has.
+    ///
+    static func fitting(_ item: NSFileProviderItem, folder: String, own: String? = nil, account: Account, remoteInterface: RemoteInterface, dbManager: FilesDatabaseManager, log: any FileProviderLogging) async -> NSFileProviderItem? {
+        let original = item.filename
+
+        guard ServerFileName.isTooLong(original) else {
             return item
         }
 
-        let name: String
+        let logger = FileProviderLogger(category: "Item", log: log)
+        let identifier = own ?? item.itemIdentifier.rawValue
+        let parent = item.parentItemIdentifier.rawValue
 
-        if let kept, !ServerFileName.isTooLong(kept) {
-            name = kept
-        } else {
-            name = ServerFileName.shortened(item.filename) { candidate in
-                guard let folder, let other = dbManager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: folder + "/" + candidate) else {
-                    return false
-                }
-
-                return other.ocId != own
-            }
+        if let given = dbManager.shortenedName(itemIdentifier: identifier), given.original == original, given.parent == parent, !ServerFileName.isTooLong(given.name) {
+            return RenamedTemplate(item, filename: given.name)
         }
 
-        FileProviderLogger(category: "Item", log: log).info("The name is too long for the server, the item is renamed.", [.name: item.filename, .url: name])
-        return RenamedTemplate(item, filename: name)
+        var candidates: [String] = []
+        _ = ServerFileName.shortened(original) { candidate in
+            candidates.append(candidate)
+            return candidates.count < 200
+        }
+
+        for candidate in candidates {
+            if let other = dbManager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: folder + "/" + candidate), other.ocId != own {
+                continue
+            }
+
+            if dbManager.shortenedNameIsGiven(candidate, parent: parent, besides: identifier) {
+                continue
+            }
+
+            // This Mac may not know yet of all the server has: a folder created over one of that name would join it.
+            let (_, _, _, error) = await remoteInterface.enumerate(remotePath: folder + "/" + candidate, depth: .target, showHiddenFiles: true, includeHiddenFiles: [], requestBody: nil, account: account, options: .init(), taskHandler: { _ in })
+
+            if error == .success {
+                continue
+            }
+
+            guard error.isNotFoundError else {
+                logger.error("Could not ask the server whether a shortened name is free.", [.name: candidate, .error: error])
+                return nil
+            }
+
+            guard dbManager.keepShortenedName(candidate, for: original, itemIdentifier: identifier, parent: parent) else {
+                return nil
+            }
+
+            logger.info("The name is too long for the server, the item is renamed.", [.name: original, .url: candidate])
+            return RenamedTemplate(item, filename: candidate)
+        }
+
+        logger.error("Found no free shortened name.", [.name: original])
+        return nil
     }
 }

@@ -349,29 +349,18 @@ public extension Item {
         let logger = FileProviderLogger(category: "Item", log: log)
         let tempId = template.itemIdentifier.rawValue
 
-        // A name too long for the server is cut before anything is done with it. An upload of this item which did not
-        // end keeps the name it was given then, so that it is finished and not begun under another number.
-        let folder = template.parentItemIdentifier == .rootContainer
-            ? account.davFilesUrl
-            : dbManager.directoryMetadata(ocId: template.parentItemIdentifier.rawValue)?.remotePath()
-        let pendingPath = dbManager.pendingCreateUpload(itemIdentifier: tempId)?.remotePath
-        let kept = folder.flatMap { folder in
-            pendingPath.flatMap { $0.hasPrefix(folder + "/") ? String($0.dropFirst(folder.count + 1)) : nil }
-        }
-        let itemTemplate = fitting(template, folder: folder, kept: kept?.contains("/") == false ? kept : nil, account: account, dbManager: dbManager, log: log)
-
         if options.contains(.mayAlreadyExist) {
             // TODO: This needs to be properly handled with a check in the db
             logger.info(
                 """
-                Not creating item: \(itemTemplate.itemIdentifier.rawValue)
+                Not creating item: \(template.itemIdentifier.rawValue)
                 as it may already exist
                 """
             )
             return (nil, NSFileProviderError(.cannotSynchronize))
         }
 
-        let parentItemIdentifier = itemTemplate.parentItemIdentifier
+        let parentItemIdentifier = template.parentItemIdentifier
         let parentItemMetadata: SendableItemMetadata?
         var parentItemRemotePath: String
         var parentItemRelativePath: String
@@ -400,7 +389,7 @@ public extension Item {
             ) else {
                 logger.error(
                     """
-                    Not creating item: \(itemTemplate.itemIdentifier.rawValue),
+                    Not creating item: \(template.itemIdentifier.rawValue),
                         could not find metadata for parentItemIdentifier:
                         \(parentItemIdentifier.rawValue)
                     """
@@ -417,6 +406,33 @@ public extension Item {
                 return (nil, NSFileProviderError(.cannotSynchronize))
             }
             parentItemRelativePath = "/" + relativePath
+        }
+
+        // A name too long for the server is cut to fit, unless the item is ignored under the name it has: an ignored
+        // item stays on this Mac as it is.
+        let itemTemplate: NSFileProviderItem
+
+        if ServerFileName.isTooLong(template.filename) {
+            let givenPath = parentItemRelativePath + "/" + template.filename
+            var ignored = ignoredFiles?.isExcluded(givenPath) ?? false
+
+            if !ignored, let folderRules {
+                do {
+                    ignored = try await folderRules.isIgnored(relativePath: givenPath, isDirectory: template.contentType?.conforms(to: .directory) ?? false)
+                } catch {
+                    return (nil, NSFileProviderError(.serverUnreachable))
+                }
+            }
+
+            if ignored {
+                itemTemplate = template
+            } else if let fitted = await fitting(template, folder: parentItemRemotePath, account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: log) {
+                itemTemplate = fitted
+            } else {
+                return (nil, NSFileProviderError(.serverUnreachable))
+            }
+        } else {
+            itemTemplate = template
         }
 
         let itemTemplateIsFolder = itemTemplate.contentType?.conforms(to: .directory) ?? false
