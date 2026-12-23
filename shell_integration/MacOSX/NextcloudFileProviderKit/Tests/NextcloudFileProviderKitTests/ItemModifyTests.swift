@@ -2791,6 +2791,20 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
         XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"\(serverVersion)\"")
         XCTAssertEqual(remote.data, Data("saved by an app".utf8))
         XCTAssertEqual(modified?.metadata.etag, remote.versionIdentifier)
+
+        // After that upload the content version is the server's own, and an attribute recorded then is trusted too.
+        let uploaded = try XCTUnwrap(modified)
+        let plain = MockFileProviderItem(identifier: item.itemIdentifier, filename: "file", contentType: .data, fileSystemFlags: [.userReadable, .userWritable])
+        let (unmarked, unmarkError) = await uploaded.modify(itemTarget: plain, changedFields: [.fileSystemFlags], contents: nil, dbManager: Self.dbManager)
+        XCTAssertNil(unmarkError)
+        let again = try XCTUnwrap(unmarked)
+        try Data("saved once more".utf8).write(to: saved)
+
+        let (second, secondError) = await again.modify(itemTarget: plain, baseVersion: again.itemVersion, changedFields: [.contents], contents: saved, dbManager: Self.dbManager)
+
+        XCTAssertNil(secondError)
+        XCTAssertEqual(remote.data, Data("saved once more".utf8))
+        XCTAssertEqual(second?.metadata.etag, remote.versionIdentifier)
     }
 
     /// A version the file got from a lock may stand for contents of another client. An attribute recorded after the
@@ -2820,7 +2834,7 @@ final class ItemModifyTests: NextcloudFileProviderKitTestCase {
 
         _ = await attributed.modify(itemTarget: executable, baseVersion: attributed.itemVersion, changedFields: [.contents], contents: saved, dbManager: Self.dbManager)
 
-        XCTAssertNotEqual(remoteInterface.lastUploadIfMatchHeader, "\"\(serverVersion)\"")
+        XCTAssertEqual(remoteInterface.lastUploadIfMatchHeader, "\"v1\"")
         XCTAssertEqual(remote.data, Data("another client's".utf8))
     }
 

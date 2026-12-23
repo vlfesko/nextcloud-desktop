@@ -229,9 +229,12 @@ extension Item {
             changed.etag = etag
 
             // The new version stands for the contents the system has only when the one before it did: the file had
-            // no kept content version yet, or its version came from an attribute too. One which a lock gave may have
+            // no other content version (none kept, or the same one, as after an upload), or its version came from an
+            // attribute too. One which a lock gave may have
             // covered another client's contents, and an attribute recorded after it proves nothing about them.
-            if metadata.fileProviderContentVersion == nil || dbManager.attributeVersion(ocId: metadata.ocId) == metadata.etag {
+            let versionIsOfContents = metadata.fileProviderContentVersion == nil || metadata.fileProviderContentVersion == metadata.etag
+
+            if versionIsOfContents || dbManager.attributeVersion(ocId: metadata.ocId) == metadata.etag {
                 dbManager.keepAttributeVersion(etag, ocId: metadata.ocId)
             } else {
                 dbManager.forgetAttributeVersion(ocId: metadata.ocId)
