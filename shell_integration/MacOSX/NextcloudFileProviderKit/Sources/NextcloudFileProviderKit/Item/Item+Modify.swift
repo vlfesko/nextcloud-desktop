@@ -1098,10 +1098,11 @@ public extension Item {
         }
 
         // A rename the server has just refused for the length of the name is tried once more, to a shorter one.
-        let refusedBefore = ServerFileName.refuses(account: account.ncKitAccount)
-        let first = await attempt()
+        // Only a refusal of this very name counts: another request may meet one at the same time.
+        let answer = ServerFileName.Answer()
+        let first = await ServerFileName.$answer.withValue(answer) { await attempt() }
 
-        guard first.1 != nil, !refusedBefore, changedFields.contains(.filename), ServerFileName.isTooLong(target.filename), ServerFileName.refuses(account: account.ncKitAccount), !progress.isCancelled else {
+        guard first.1 != nil, answer.refused, !progress.isCancelled else {
             return first
         }
 
@@ -1128,7 +1129,7 @@ public extension Item {
         // under the name it is given.
         var itemTarget = target
 
-        if changedFields.contains(.filename), ServerFileName.isTooLong(target.filename), target.parentItemIdentifier != .trashContainer, ServerFileName.refuses(account: account.ncKitAccount) {
+        if changedFields.contains(.filename), ServerFileName.isTooLong(target.filename), target.parentItemIdentifier != .trashContainer, ServerFileName.refuses(account: account.ncKitAccount) || Self.wasShortened(target, own: itemIdentifier.rawValue, dbManager: dbManager) {
             let folder = target.parentItemIdentifier == .rootContainer
                 ? account.davFilesUrl
                 : dbManager.directoryMetadata(ocId: target.parentItemIdentifier.rawValue)?.remotePath()
@@ -1137,7 +1138,7 @@ public extension Item {
                 let ignored = account.filesRootRelativePath(for: folder + "/" + target.filename).map { ignoredFiles?.isExcluded($0) ?? false } ?? false
 
                 if !ignored {
-                    guard let fitted = await Self.fitting(target, folder: folder, own: itemIdentifier.rawValue, account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: logger.log) else {
+                    guard let fitted = await Self.fitting(target, folder: folder, own: itemIdentifier.rawValue, isIgnored: { name in account.filesRootRelativePath(for: folder + "/" + name).map { ignoredFiles?.isExcluded($0) ?? false } ?? false }, account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: logger.log) else {
                         return (nil, NSFileProviderError(.serverUnreachable))
                     }
 

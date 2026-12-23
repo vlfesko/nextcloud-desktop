@@ -355,10 +355,11 @@ public extension Item {
             await createOnce(basedOn: template, fields: fields, contents: url, options: options, request: request, domain: domain, account: account, remoteInterface: remoteInterface, ignoredFiles: ignoredFiles, folderRules: folderRules, forcedChunkSize: forcedChunkSize, progress: progress, dbManager: dbManager, appProxy: appProxy, log: log)
         }
 
-        let refusedBefore = ServerFileName.refuses(account: account.ncKitAccount)
-        let first = await attempt()
+        // Only a refusal of this very name counts: another request may meet one at the same time.
+        let answer = ServerFileName.Answer()
+        let first = await ServerFileName.$answer.withValue(answer) { await attempt() }
 
-        guard first.1 != nil, !refusedBefore, ServerFileName.isTooLong(template.filename), ServerFileName.refuses(account: account.ncKitAccount), !progress.isCancelled else {
+        guard first.1 != nil, answer.refused, !progress.isCancelled else {
             return first
         }
 
@@ -448,7 +449,7 @@ public extension Item {
         // item stays on this Mac as it is.
         let itemTemplate: NSFileProviderItem
 
-        if ServerFileName.isTooLong(template.filename), ServerFileName.refuses(account: account.ncKitAccount) {
+        if ServerFileName.isTooLong(template.filename), ServerFileName.refuses(account: account.ncKitAccount) || wasShortened(template, dbManager: dbManager) {
             let givenPath = parentItemRelativePath + "/" + template.filename
             var ignored = ignoredFiles?.isExcluded(givenPath) ?? false
 
@@ -462,7 +463,7 @@ public extension Item {
 
             if ignored {
                 itemTemplate = template
-            } else if let fitted = await fitting(template, folder: parentItemRemotePath, account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: log) {
+            } else if let fitted = await fitting(template, folder: parentItemRemotePath, isIgnored: { ignoredFiles?.isExcluded(parentItemRelativePath + "/" + $0) ?? false }, account: account, remoteInterface: remoteInterface, dbManager: dbManager, log: log) {
                 itemTemplate = fitted
             } else {
                 return (nil, NSFileProviderError(.serverUnreachable))

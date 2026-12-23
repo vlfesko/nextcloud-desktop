@@ -37,6 +37,27 @@ enum ServerFileName {
     private static let lock = NSLock()
     private nonisolated(unsafe) static var refusals: [String: Date] = [:]
 
+    /// What the server answered to the request under way: whether it refused the name of this very request.
+    final class Answer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+
+        var refused: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+
+        fileprivate func markRefused() {
+            lock.lock()
+            value = true
+            lock.unlock()
+        }
+    }
+
+    /// Set around one request, so that a refusal met by another request at the same time is not taken for its own.
+    @TaskLocal static var answer: Answer?
+
     /// Whether the server of the account has lately refused a name for its length.
     static func refuses(account: String) -> Bool {
         lock.lock()
@@ -64,6 +85,7 @@ enum ServerFileName {
         lock.lock()
         refusals[account] = Date()
         lock.unlock()
+        answer?.markRefused()
         return true
     }
 
@@ -160,7 +182,16 @@ extension Item {
     ///   - own: The identifier of an item which exists already and is renamed; its present name is not in its way.
     /// - Returns: The item itself when its name fits; nil when the server could not be asked which names it has.
     ///
-    static func fitting(_ item: NSFileProviderItem, folder: String, own: String? = nil, account: Account, remoteInterface: RemoteInterface, dbManager: FilesDatabaseManager, log: any FileProviderLogging) async -> NSFileProviderItem? {
+    /// Whether the item was given a shorter name before: it keeps that one, whatever the server would take by now.
+    static func wasShortened(_ item: NSFileProviderItem, own: String? = nil, dbManager: FilesDatabaseManager) -> Bool {
+        guard let given = dbManager.shortenedName(itemIdentifier: own ?? item.itemIdentifier.rawValue) else {
+            return false
+        }
+
+        return given.original == item.filename && given.parent == item.parentItemIdentifier.rawValue
+    }
+
+    static func fitting(_ item: NSFileProviderItem, folder: String, own: String? = nil, isIgnored: (String) -> Bool = { _ in false }, account: Account, remoteInterface: RemoteInterface, dbManager: FilesDatabaseManager, log: any FileProviderLogging) async -> NSFileProviderItem? {
         let original = item.filename
 
         guard ServerFileName.isTooLong(original) else {
@@ -182,6 +213,11 @@ extension Item {
         }
 
         for candidate in candidates {
+            // A name which a rule ignores would take the item out of synchronization.
+            if isIgnored(candidate) {
+                continue
+            }
+
             if let other = dbManager.itemMetadata(account: account.ncKitAccount, locatedAtRemoteUrl: folder + "/" + candidate), other.ocId != own {
                 continue
             }
@@ -202,7 +238,13 @@ extension Item {
                 return nil
             }
 
-            guard dbManager.keepShortenedName(candidate, for: original, itemIdentifier: identifier, parent: parent) else {
+            // Another request may have taken the name meanwhile: then the next one is tried.
+            switch dbManager.keepShortenedName(candidate, for: original, itemIdentifier: identifier, parent: parent) {
+            case true?:
+                break
+            case false?:
+                continue
+            case nil:
                 return nil
             }
 

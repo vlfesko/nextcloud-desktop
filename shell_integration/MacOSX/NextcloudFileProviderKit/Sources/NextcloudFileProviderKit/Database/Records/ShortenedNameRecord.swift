@@ -40,13 +40,28 @@ extension FilesDatabaseManager {
         } ?? false
     }
 
+    ///
+    /// Keeps the name for the item, unless another item of the folder was given it meanwhile.
+    ///
+    /// - Returns: Whether the name is the item's now; nil when the database could not be written.
+    ///
     @discardableResult
-    func keepShortenedName(_ name: String, for original: String, itemIdentifier: String, parent: String) -> Bool {
+    func keepShortenedName(_ name: String, for original: String, itemIdentifier: String, parent: String) -> Bool? {
         write("Could not keep the shortened name.", [.item: itemIdentifier]) { db in
             let now = Date().timeIntervalSince1970
             try db.execute(sql: "DELETE FROM shortenedName WHERE account = ? AND givenAt < ?", arguments: [account.ncKitAccount, now - Self.shortenedNameAge])
+
+            // Looked for and written in one go: two requests at once never get the same name.
+            let taken = try ShortenedNameRecord
+                .filter(sql: "account = ? AND parent = ? AND name = ? AND itemIdentifier <> ?", arguments: [account.ncKitAccount, parent, name, itemIdentifier])
+                .fetchCount(db) > 0
+
+            guard !taken else {
+                return false
+            }
+
             try ShortenedNameRecord(account: account.ncKitAccount, itemIdentifier: itemIdentifier, parent: parent, original: original, name: name, givenAt: now).save(db)
             return true
-        } ?? false
+        }
     }
 }
