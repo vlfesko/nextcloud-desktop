@@ -190,6 +190,16 @@ import OSLog
                 defaults.set(data, forKey: key)
             }
         }
+
+        // An item deleted on this Mac before it ever reached the server is never asked for again, so nothing would
+        // take its failure away: the system is asked whether it still knows each of them.
+        for key in transfers.failedKeys {
+            manager?.getUserVisibleURL(for: NSFileProviderItemIdentifier(key)) { [weak self] _, error in
+                if (error as? NSFileProviderError)?.code == .noSuchItem {
+                    self?.transfers.forget(key: key)
+                }
+            }
+        }
     }
 
     func insertSyncAction(_ actionId: UUID) {
@@ -470,7 +480,8 @@ import OSLog
             ignoreRulesChanged(with: itemTemplate.filename)
 
             if let fileProviderError = error as? NSFileProviderError, fileProviderError.code == .excludedFromSync {
-                // Kept on this Mac: nothing was sent.
+                // Kept on this Mac: nothing was sent, and an earlier failure of the item no longer counts.
+                transfers.forget(key: itemTemplate.itemIdentifier.rawValue)
                 transfers.drop(actionId)
                 removeSyncAction(actionId)
             } else {
@@ -678,6 +689,9 @@ import OSLog
         request _: NSFileProviderRequest,
         completionHandler: @Sendable @escaping (Error?) -> Void
     ) -> Progress {
+        // Whatever becomes of the deletion, the item is no longer one which waits to be synchronized.
+        transfers.forget(key: identifier.rawValue)
+
         guard !blockSync else {
             logger.info("Not deleting item because synchronization is blocked.", [.item: identifier])
             completionHandler(NSFileProviderError(.serverUnreachable))

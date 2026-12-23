@@ -105,14 +105,16 @@ public final class TransferBoard: @unchecked Sendable {
         reportNow()
     }
 
-    /// Writes the failures down, in the order they changed. Called with the lock held.
+    /// Writes the failures down at once: a restart right after must find them as they are. Called with the lock held.
     private func keepFailed() {
-        guard let keep else {
-            return
-        }
+        keep?(failed)
+    }
 
-        let failed = failed
-        queue.async { keep(failed) }
+    /// The keys of the failures known, for asking whether their items are still there.
+    public var failedKeys: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return failed.map(\.key)
     }
 
     /// Where the snapshots go, as JSON. Set once the app can be reached.
@@ -164,7 +166,8 @@ public final class TransferBoard: @unchecked Sendable {
             failed.removeFirst(max(failed.count - Self.remembered, 0))
         }
 
-        if failed.map(\.key) != before.map(\.key) || failed.map(\.name) != before.map(\.name) {
+        // A failure anew is written too: its time, its name and its folder may all be other ones by now.
+        if failed != before {
             keepFailed()
         }
 
@@ -258,6 +261,8 @@ public final class TransferBoard: @unchecked Sendable {
         }
 
         shown.sort { $0.order < $1.order }
+        let oldest = Date().timeIntervalSince1970 - Self.keptFor
+        let told = failed.filter { $0.at >= oldest }
 
         return Snapshot(
             transfers: shown.prefix(Self.listed).map {
@@ -266,8 +271,8 @@ public final class TransferBoard: @unchecked Sendable {
             count: shown.count,
             uploadSpeed: uploadSpeed,
             downloadSpeed: downloadSpeed,
-            failed: failed.map(\.name),
-            failedPlaces: failed.map { Snapshot.Place(name: $0.name, item: $0.parent == nil ? $0.key : "", parent: $0.parent ?? "") },
+            failed: told.map(\.name),
+            failedPlaces: told.map { Snapshot.Place(name: $0.name, item: $0.parent == nil ? $0.key : "", parent: $0.parent ?? "") },
             pausedUntil: paused
         )
     }
