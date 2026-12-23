@@ -142,4 +142,37 @@ private final class Told: @unchecked Sendable {
             .init(name: "b.txt", item: "", parent: "folder-1"),
         ])
     }
+
+    @Test func failuresAreKeptThroughARestartAndForgottenOnceTheItemSucceeds() {
+        final class Kept: @unchecked Sendable {
+            var value: [TransferBoard.Kept] = []
+        }
+
+        let kept = Kept()
+        let first = TransferBoard()
+        first.restore([]) { kept.value = $0 }
+        let id = UUID()
+        first.start(id, key: "doc-1", name: "long.skp", upload: true, parent: "folder-1", bytes: 1, progress: nil)
+        first.finish(id, failed: true)
+        first.flush()
+        #expect(kept.value.map(\.name) == ["long.skp"])
+
+        // After a restart the board tells of it before the system asks for the item again.
+        let second = TransferBoard()
+        second.restore(kept.value) { kept.value = $0 }
+        #expect(second.sample(after: 0).failedPlaces == [.init(name: "long.skp", item: "", parent: "folder-1")])
+
+        // The same item under another name takes the place of the old entry, and a success takes it away.
+        let renamed = UUID()
+        second.start(renamed, key: "doc-1", name: "short~1.skp", upload: true, parent: "folder-1", bytes: 1, progress: nil)
+        second.finish(renamed, failed: false)
+        second.flush()
+        #expect(second.sample(after: 0).failed.isEmpty)
+        #expect(kept.value.isEmpty)
+
+        // What failed too long ago is not told.
+        let third = TransferBoard()
+        third.restore([.init(key: "old", name: "old.txt", parent: nil, at: 0)]) { _ in }
+        #expect(third.sample(after: 0).failed.isEmpty)
+    }
 }

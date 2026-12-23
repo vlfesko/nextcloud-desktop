@@ -163,6 +163,7 @@ import OSLog
             guard let self else { return }
             app?.reportTransfers?(text, forDomainIdentifier: self.domain.identifier.rawValue)
         }
+        restoreFailedItems()
         restorePause()
     }
 
@@ -174,6 +175,21 @@ import OSLog
         // The running drain nudges through this instance's manager and database, so it stops; what is still pending waits for the next enqueue's drain.
         AncestorRefreshCoalescer.shared(for: domain.identifier).cancel()
         dbManager?.checkpointForShutdown()
+    }
+
+    /// The items which were not synchronized when the extension last ran are told again from its start.
+    private func restoreFailedItems() {
+        let defaults = config.domainDefaults
+        let key = "failedItems." + domain.identifier.rawValue
+        let kept = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([TransferBoard.Kept].self, from: $0) } ?? []
+
+        transfers.restore(kept) { failed in
+            if failed.isEmpty {
+                defaults.removeObject(forKey: key)
+            } else if let data = try? JSONEncoder().encode(failed) {
+                defaults.set(data, forKey: key)
+            }
+        }
     }
 
     func insertSyncAction(_ actionId: UUID) {
@@ -431,7 +447,7 @@ import OSLog
         }
 
         let progress = Progress()
-        transfers.start(actionId, key: itemTemplate.parentItemIdentifier.rawValue + "/" + itemTemplate.filename, name: itemTemplate.filename, upload: true, parent: itemTemplate.parentItemIdentifier.rawValue, bytes: url == nil ? 0 : itemTemplate.documentSize??.int64Value ?? 0, progress: progress)
+        transfers.start(actionId, key: itemTemplate.itemIdentifier.rawValue, name: itemTemplate.filename, upload: true, parent: itemTemplate.parentItemIdentifier.rawValue, bytes: url == nil ? 0 : itemTemplate.documentSize??.int64Value ?? 0, progress: progress)
         createUploadJournalCleanup.createStarted()
         Task {
             defer { createUploadJournalCleanup.createFinished() }

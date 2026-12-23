@@ -42,8 +42,19 @@ public final class TransferBoard: @unchecked Sendable {
         public var pausedUntil: Double
     }
 
+    /// An item whose last request failed, as it is kept through a restart of the extension.
+    public struct Kept: Codable, Equatable, Sendable {
+        public var key: String
+        public var name: String
+        public var parent: String?
+        /// When it failed, in seconds since 1970.
+        public var at: Double
+    }
+
     public static let listed = 20
-    static let remembered = 10
+    static let remembered = 50
+    /// A failure older than this is not told any more: nothing has asked for the item since.
+    static let keptFor: Double = 30 * 24 * 60 * 60
     /// More than any file is; keeps the arithmetic far from the ends of its type.
     static let largest: Int64 = 1 << 50
 
@@ -69,7 +80,8 @@ public final class TransferBoard: @unchecked Sendable {
     private var uploadSpeed: Int64 = 0
     private var downloadSpeed: Int64 = 0
     /// The items whose last request failed: what tells them apart, and their name.
-    private var failed: [(key: String, name: String, parent: String?)] = []
+    private var failed: [Kept] = []
+    private var keep: (@Sendable ([Kept]) -> Void)?
     private var paused: Double = 0
     private var report: (@Sendable (String) -> Void)?
     private var timer: DispatchSourceTimer?
@@ -77,6 +89,31 @@ public final class TransferBoard: @unchecked Sendable {
     private let queue = DispatchQueue(label: "dev.fesko.maccloud.transfers")
 
     public init() {}
+
+    ///
+    /// Takes up the failures kept before a restart, and says where they are kept from now on.
+    ///
+    /// Without this the board would call everything synchronized after a restart, until the system asks again for
+    /// an item it has put off.
+    ///
+    public func restore(_ kept: [Kept], keep: @escaping @Sendable ([Kept]) -> Void) {
+        let oldest = Date().timeIntervalSince1970 - Self.keptFor
+        lock.lock()
+        failed = Array(kept.filter { $0.at >= oldest }.suffix(Self.remembered))
+        self.keep = keep
+        lock.unlock()
+        reportNow()
+    }
+
+    /// Writes the failures down, in the order they changed. Called with the lock held.
+    private func keepFailed() {
+        guard let keep else {
+            return
+        }
+
+        let failed = failed
+        queue.async { keep(failed) }
+    }
 
     /// Where the snapshots go, as JSON. Set once the app can be reached.
     public func reportTo(_ report: (@Sendable (String) -> Void)?) {
@@ -119,12 +156,23 @@ public final class TransferBoard: @unchecked Sendable {
         }
 
         changes += 1
+        let before = failed
         failed.removeAll { $0.key == entry.key }
 
         if didFail {
-            failed.append((entry.key, entry.name, entry.parent))
+            failed.append(Kept(key: entry.key, name: entry.name, parent: entry.parent, at: Date().timeIntervalSince1970))
             failed.removeFirst(max(failed.count - Self.remembered, 0))
-        } else if entry.upload {
+        }
+
+        if failed.map(\.key) != before.map(\.key) || failed.map(\.name) != before.map(\.name) {
+            keepFailed()
+        }
+
+        if didFail {
+            return
+        }
+
+        if entry.upload {
             endedUpload += max(entry.bytes - entry.done, 0)
         } else {
             endedDownload += max(entry.bytes - entry.done, 0)
@@ -138,6 +186,7 @@ public final class TransferBoard: @unchecked Sendable {
         failed.removeAll { $0.key == key }
         if failed.count != before {
             changes += 1
+            keepFailed()
         }
         lock.unlock()
         reportNow()
