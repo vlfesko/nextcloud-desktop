@@ -1291,7 +1291,9 @@ import OSLog
         if oldActions.isEmpty, !syncActions.isEmpty {
             argument = "SYNC_STARTED"
         } else if !oldActions.isEmpty, syncActions.isEmpty {
-            argument = errorActions.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED"
+            // An item which failed before and was not asked for since is still not synchronized: the requests which
+            // just ended well say nothing about it.
+            argument = errorActions.isEmpty && transfers.failedKeys.isEmpty ? "SYNC_FINISHED" : "SYNC_FAILED"
             errorActions = []
         }
 
@@ -1318,7 +1320,7 @@ import OSLog
     func reportCurrentSyncState() {
         actionsLock.lock()
         let syncing = !syncActions.isEmpty
-        let failed = !errorActions.isEmpty
+        let failed = !errorActions.isEmpty || !transfers.failedKeys.isEmpty
         actionsLock.unlock()
 
         let argument = if syncing {

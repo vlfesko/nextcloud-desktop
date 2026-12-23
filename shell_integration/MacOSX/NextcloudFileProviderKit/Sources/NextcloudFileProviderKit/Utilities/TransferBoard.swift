@@ -112,9 +112,10 @@ public final class TransferBoard: @unchecked Sendable {
 
     /// The keys of the failures known, for asking whether their items are still there.
     public var failedKeys: [String] {
+        let oldest = Date().timeIntervalSince1970 - Self.keptFor
         lock.lock()
         defer { lock.unlock() }
-        return failed.map(\.key)
+        return failed.filter { $0.at >= oldest }.map(\.key)
     }
 
     /// Where the snapshots go, as JSON. Set once the app can be reached.
