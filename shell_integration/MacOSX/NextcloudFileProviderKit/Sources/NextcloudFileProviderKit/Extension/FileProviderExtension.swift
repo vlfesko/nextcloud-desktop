@@ -191,13 +191,12 @@ import OSLog
             }
         }
 
-        // An item deleted on this Mac before it ever reached the server is never asked for again, so nothing would
-        // take its failure away: the system is asked whether it still knows each of them.
+        // An item deleted on this Mac before it ever reached the server is never asked for again, so nothing takes
+        // its failure away before it is too old to tell. Whether the system can be asked about such an item is not
+        // known yet: its answer is only written down here, to be read before anything is forgotten on its word.
         for key in transfers.failedKeys {
-            manager?.getUserVisibleURL(for: NSFileProviderItemIdentifier(key)) { [weak self] _, error in
-                if (error as? NSFileProviderError)?.code == .noSuchItem {
-                    self?.transfers.forget(key: key)
-                }
+            manager?.getUserVisibleURL(for: NSFileProviderItemIdentifier(key)) { [weak self] url, error in
+                self?.logger.info("Asked the system about an item which was not synchronized.", [.item: key, .url: url?.path ?? "none", .error: error])
             }
         }
     }
